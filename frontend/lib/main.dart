@@ -135,6 +135,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   String _savedHomeSearchCtrlText = '';
   List<Map<String, dynamic>> _liveChannelSearchResults = [];
   bool _searchingChannelsLive = false;
+  bool _searchCreatorsExpanded = false;
   int _liveChannelSearchSeq = 0;
   final Set<String> _subscribingChannelIds = {};
   bool get _isHpDevice =>
@@ -193,6 +194,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   final ScrollController _videoScrollController = ScrollController();
   final ScrollController _sidebarScrollController = ScrollController();
   final ScrollController _sidebarLiveScrollController = ScrollController();
+  final ScrollController _mainLiveScrollController = ScrollController();
+  final ScrollController _creatorListScrollController = ScrollController();
   bool _showMobileSearch = false;
   int _fetchVideosSeq = 0;
 
@@ -220,6 +223,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     _videoScrollController.dispose();
     _sidebarScrollController.dispose();
     _sidebarLiveScrollController.dispose();
+    _mainLiveScrollController.dispose();
+    _creatorListScrollController.dispose();
     super.dispose();
   }
 
@@ -3368,11 +3373,40 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                           )
                           .toList(),
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Video lama yang sudah tersimpan tidak akan dihapus (kecuali jika channel di-Unsubscribe).',
-                      style: TextStyle(fontSize: 11.5, color: Color(0xFF81C784)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: Key('creator_range_all_videos_btn_$cid'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.amberAccent,
+                      side: const BorderSide(color: Color(0xFFFFD600)),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
+                    icon: const Icon(Icons.all_inclusive, size: 18),
+                    label: const Text(
+                      'Semua Video (Otomatis, Filter Clipper Tetap Aktif)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                    onPressed: () {
+                      Navigator.of(dlgCtx).pop(false);
+                      _reloadSingleCreator(
+                        ch,
+                        startDate: '',
+                        endDate: '',
+                        maxVideos: 10000,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Video lama yang sudah tersimpan tidak akan dihapus (kecuali jika channel di-Unsubscribe).',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF81C784)),
+                ),
                   ],
                 ),
               ),
@@ -6367,6 +6401,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         _showMobileSearch = false;
         _liveChannelSearchResults = [];
         _searchingChannelsLive = false;
+        _searchCreatorsExpanded = false;
       } else if (restoreHomeSearch) {
         final restoredText = _savedHomeSearchCtrlText.isNotEmpty
             ? _savedHomeSearchCtrlText
@@ -6405,6 +6440,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     _savedHomeSearchCtrlText = '';
     _liveChannelSearchResults = [];
     _searchingChannelsLive = false;
+    _searchCreatorsExpanded = false;
     _searchCtrl.clear();
     searchQuery = '';
     _showMobileSearch = false;
@@ -6754,6 +6790,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     setState(() {
       searchQuery = nextQ;
       currentPage = 1;
+      _searchCreatorsExpanded = false;
       if (nextQ.trim().isEmpty) {
         _liveChannelSearchResults = [];
         _searchingChannelsLive = false;
@@ -9146,120 +9183,126 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             ),
           if (_mainLiveExpanded && liveList.isNotEmpty) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              height: 76,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: liveList.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (_, idx) {
-                  final item = liveList[idx];
-                  final cid = (item['channel_id'] ?? '').toString();
-                  final chTitle = (item['channel_title'] ?? '').toString();
-                  final streamTitle = (item['title'] ?? '').toString();
-                  final chThumb = (item['channel_thumbnail'] ?? '').toString();
-                  return InkWell(
-                    key: Key('main_live_item_$cid'),
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _openYouTubeVideo(item),
-                    child: Container(
-                      width: 220,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF212121),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0x55FF0033)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFFFF0033),
-                            ),
-                            child: CircleAvatar(
-                              radius: 18,
-                              backgroundColor: const Color(0xFF383838),
-                              backgroundImage: chThumb.isNotEmpty
-                                  ? NetworkImage(chThumb)
-                                  : null,
-                              onBackgroundImageError: chThumb.isNotEmpty
-                                  ? (_, _) {}
-                                  : null,
-                              child: Text(
-                                chTitle.isNotEmpty ? chTitle[0] : '?',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white70,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 222),
+              child: Scrollbar(
+                controller: _mainLiveScrollController,
+                thumbVisibility: true,
+                child: ListView.separated(
+                  controller: _mainLiveScrollController,
+                  primary: false,
+                  shrinkWrap: true,
+                  itemCount: liveList.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final item = liveList[idx];
+                    final cid = (item['channel_id'] ?? '').toString();
+                    final chTitle = (item['channel_title'] ?? '').toString();
+                    final streamTitle = (item['title'] ?? '').toString();
+                    final chThumb = (item['channel_thumbnail'] ?? '').toString();
+                    return InkWell(
+                      key: Key('main_live_item_$cid'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _openYouTubeVideo(item),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF212121),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0x55FF0033)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFFFF0033),
+                              ),
+                              child: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: const Color(0xFF383838),
+                                backgroundImage: chThumb.isNotEmpty
+                                    ? NetworkImage(chThumb)
+                                    : null,
+                                onBackgroundImageError: chThumb.isNotEmpty
+                                    ? (_, _) {}
+                                    : null,
+                                child: Text(
+                                  chTitle.isNotEmpty ? chTitle[0] : '?',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        chTitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          chTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFF0033),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: const Text(
-                                        'LIVE',
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
                                         ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF0033),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: const Text(
+                                          'LIVE',
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (streamTitle.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      streamTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Colors.white60,
                                       ),
                                     ),
                                   ],
-                                ),
-                                if (streamTitle.isNotEmpty) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    streamTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: Colors.white60,
-                                    ),
-                                  ),
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -9456,9 +9499,21 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     return matches.take(5).map((e) => e.$2).toList();
   }
 
+  Future<void> _openYouTubeChannel(String cid, [String handle = '']) async {
+    final cleanHandle = handle.trim();
+    final urlStr = cleanHandle.startsWith('@')
+        ? 'https://www.youtube.com/$cleanHandle'
+        : 'https://www.youtube.com/channel/$cid';
+    final uri = Uri.parse(urlStr);
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
   Widget _buildCreatorMenuButton(Map<String, dynamic> ch) {
     final cid = (ch['channel_id'] ?? '').toString();
     final title = (ch['title'] ?? cid).toString();
+    final handle = (ch['handle'] ?? '').toString();
     final isHidden = _isHiddenFlag(ch['is_hidden']);
     final isReloading = _reloadingChannelIds.contains(cid);
 
@@ -9491,6 +9546,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       onSelected: (value) {
         if (value == 'custom_range') {
           _showCreatorRangeReloadDialog(ch);
+        } else if (value == 'view_youtube') {
+          _openYouTubeChannel(cid, handle);
         }
       },
       itemBuilder: (popupCtx) => [
@@ -9558,6 +9615,21 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               Navigator.of(popupCtx).pop();
               _toggleChannelHidden(cid, title, hide: !isHidden);
             },
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'view_youtube',
+          child: Row(
+            children: [
+              Icon(Icons.open_in_new, color: Colors.white70, size: 18),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'View YouTube Creator',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -9788,60 +9860,102 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              isSubscribed
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF272727),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Text(
-                        'Subscribed',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    )
-                  : ElevatedButton.icon(
+              if (isSubscribed)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF272727),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Text(
+                    'Subscribed',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
+              if (isBusy)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFFFF0033),
+                    ),
+                  ),
+                )
+              else
+                PopupMenuButton<String>(
+                  key: Key('live_creator_menu_btn_$cid'),
+                  icon: const Icon(
+                    Icons.more_vert,
+                    size: 20,
+                    color: Colors.white70,
+                  ),
+                  color: const Color(0xFF282828),
+                  tooltip: 'Opsi Creator',
+                  onSelected: (value) {
+                    if (value == 'subscribe' && !isSubscribed) {
+                      _subscribeFromLiveSearch(ch);
+                    } else if (value == 'view_youtube') {
+                      _openYouTubeChannel(cid, handle);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem<String>(
                       key: Key('subscribe_search_channel_$cid'),
-                      onPressed: isBusy
-                          ? null
-                          : () => _subscribeFromLiveSearch(ch),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF0033),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        minimumSize: const Size(0, 34),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                      ),
-                      icon: isBusy
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.person_add_alt_1, size: 15),
-                      label: Text(
-                        isBusy ? 'Menyimpan...' : 'Subscribe',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      value: 'subscribe',
+                      enabled: !isSubscribed,
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSubscribed
+                                ? Icons.check_circle_outline
+                                : Icons.person_add_alt_1,
+                            color: isSubscribed
+                                ? Colors.white54
+                                : const Color(0xFFFF0033),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              isSubscribed ? 'Subscribed' : 'Subscribe',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    PopupMenuItem<String>(
+                      key: Key('view_youtube_search_channel_$cid'),
+                      value: 'view_youtube',
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.open_in_new,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'View YouTube Creator',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -9860,15 +9974,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     }
 
     final matches = _matchingSearchChannels();
-    final matchedIds =
-        matches.map((c) => (c['channel_id'] ?? '').toString()).toSet();
-    final liveUnfollowed = _liveChannelSearchResults
-        .where(
-          (c) => !matchedIds.contains((c['channel_id'] ?? '').toString()),
-        )
-        .toList();
-
-    if (matches.isEmpty && liveUnfollowed.isEmpty && !_searchingChannelsLive) {
+    if (matches.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -9878,60 +9984,155 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       children: [
         for (final ch in matches)
           _buildCreatorHeaderCard(ch, isSearchMatch: true),
-        if (_searchingChannelsLive)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 6, 18, 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 8),
-                Text(
-                  'Mencari creator YouTube secara real-time...',
-                  style: TextStyle(fontSize: 12, color: Colors.white60),
-                ),
-              ],
+      ],
+    );
+  }
+
+  Widget _buildLiveSearchCreatorsSection() {
+    if (selectedChannelId.isNotEmpty) return const SizedBox.shrink();
+    final matches = _matchingSearchChannels();
+    final matchedIds =
+        matches.map((c) => (c['channel_id'] ?? '').toString()).toSet();
+    final liveUnfollowed = _liveChannelSearchResults
+        .where(
+          (c) => !matchedIds.contains((c['channel_id'] ?? '').toString()),
+        )
+        .toList();
+
+    if (!_searchingChannelsLive && liveUnfollowed.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      key: const Key('search_creators_live_box'),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: (!_searchCreatorsExpanded || liveUnfollowed.isEmpty) ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF171717),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: liveUnfollowed.isNotEmpty
+              ? const Color(0x66FF0033)
+              : const Color(0xFF282828),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const Key('search_creators_toggle'),
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => setState(
+              () => _searchCreatorsExpanded = !_searchCreatorsExpanded,
             ),
-          ),
-        if (liveUnfollowed.isNotEmpty) ...[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 6, 18, 2),
-            child: Text(
-              'Creator YouTube Lainnya (Real-Time)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.white60,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: liveUnfollowed.isNotEmpty
+                          ? const Color(0xFFFF0033)
+                          : Colors.white38,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _searchingChannelsLive
+                          ? 'Mencari YouTube Creator...'
+                          : 'YouTube Creator (${liveUnfollowed.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  if (_searchingChannelsLive)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  Icon(
+                    _searchCreatorsExpanded
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
+                    size: 20,
+                    color: Colors.white70,
+                  ),
+                ],
               ),
             ),
           ),
-          for (final ch in liveUnfollowed) _buildLiveSearchCreatorCard(ch),
+          if (_searchCreatorsExpanded && liveUnfollowed.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 335),
+              child: Scrollbar(
+                controller: _creatorListScrollController,
+                thumbVisibility: true,
+                child: ListView.builder(
+                  controller: _creatorListScrollController,
+                  primary: false,
+                  shrinkWrap: true,
+                  itemCount: liveUnfollowed.length,
+                  itemBuilder: (_, idx) =>
+                      _buildLiveSearchCreatorCard(liveUnfollowed[idx]),
+                ),
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
   Widget _buildVideoGridWithPagination(double screenWidth) {
     final isMobile = MediaQuery.of(context).size.width < 750;
     if (videos.isEmpty) {
-      return Column(
-        children: [
-          if (isMobile && _showMobileSearch) _buildMobileSearchRow(),
-          _buildFilterSummaryStrip(isMobile),
-          _buildCreatorSection(),
-          _buildMainLiveSection(),
-          const Expanded(
-            child: Center(
-              child: Text(
-                'Tidak ada video pada filter waktu / pencarian ini.',
-                style: TextStyle(color: Colors.white60, fontSize: 15),
+      final emptyScrollView = ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: CustomScrollView(
+          controller: _videoScrollController,
+          slivers: [
+            if (isMobile && _showMobileSearch)
+              SliverToBoxAdapter(child: _buildMobileSearchRow()),
+            SliverToBoxAdapter(child: _buildFilterSummaryStrip(isMobile)),
+            SliverToBoxAdapter(child: _buildCreatorSection()),
+            SliverToBoxAdapter(child: _buildMainLiveSection()),
+            SliverToBoxAdapter(child: _buildLiveSearchCreatorsSection()),
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+                child: Center(
+                  child: Text(
+                    'Tidak ada video pada filter waktu / pencarian ini.',
+                    style: TextStyle(color: Colors.white60, fontSize: 15),
+                  ),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
+      );
+      return _HomeScrollWithBar(
+        controller: _videoScrollController,
+        itemCount: 0,
+        scrollView: emptyScrollView,
       );
     }
 
@@ -9953,6 +10154,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           SliverToBoxAdapter(child: _buildCreatorSection()),
           SliverToBoxAdapter(child: _buildPaginationTabsBar()),
           SliverToBoxAdapter(child: _buildMainLiveSection()),
+          SliverToBoxAdapter(child: _buildLiveSearchCreatorsSection()),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
             sliver: SliverGrid(

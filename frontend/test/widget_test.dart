@@ -1465,12 +1465,14 @@ void main() {
           expect(find.text('Atur Tanggal & Batas Video'), findsOneWidget);
           expect(find.text('Unsubscribe "Ferry Irwandi"'), findsOneWidget);
           expect(find.text('Hide "Ferry Irwandi"'), findsOneWidget);
+          expect(find.text('View YouTube Creator'), findsOneWidget);
 
-          // 4. Open Custom Date Range modal -> check years (1, 5, 10, X Tahun) & limits (10..10000)
+          // 4. Open Custom Date Range modal -> check years (1, 5, 10, X Tahun) & limits (10..10000) + Semua Video
           await tester.tap(find.text('Atur Tanggal & Batas Video'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.byKey(const Key('creator_range_picker_btn_UC_ferry')), findsOneWidget);
+          expect(find.byKey(const Key('creator_range_all_videos_btn_UC_ferry')), findsOneWidget);
           expect(find.text('1 Bulan Ini'), findsNothing);
           expect(find.text('6 Bulan'), findsNothing);
           expect(find.text('1 Tahun'), findsOneWidget);
@@ -2232,10 +2234,10 @@ void main() {
           await tester.tap(find.byKey(const Key('sidebar_live_toggle')));
           await tester.pumpAndSettle();
 
-          // Awal: Classic Mr Bean (3) di urutan pertama kiri & atas dibanding Agusleo (1)
+          // Awal: Classic Mr Bean (3) di urutan pertama atas dibanding Agusleo (1)
           final mainBean0 = tester.getTopLeft(find.byKey(const Key('main_live_item_UC_bean')));
           final mainAgus0 = tester.getTopLeft(find.byKey(const Key('main_live_item_UC_agus')));
-          expect(mainBean0.dx, lessThan(mainAgus0.dx));
+          expect(mainBean0.dy, lessThan(mainAgus0.dy));
 
           final sideBean0 = tester.getTopLeft(find.byKey(const Key('sidebar_live_item_UC_bean')));
           final sideAgus0 = tester.getTopLeft(find.byKey(const Key('sidebar_live_item_UC_agus')));
@@ -2263,10 +2265,10 @@ void main() {
             await tester.pumpAndSettle();
           }
 
-          // Sekarang Agusleo Halim otomatis pindah ke kiri / paling atas di Live Streaming!
+          // Sekarang Agusleo Halim otomatis pindah ke paling atas di Live Streaming!
           final mainAgus1 = tester.getTopLeft(find.byKey(const Key('main_live_item_UC_agus')));
           final mainBean1 = tester.getTopLeft(find.byKey(const Key('main_live_item_UC_bean')));
-          expect(mainAgus1.dx, lessThan(mainBean1.dx));
+          expect(mainAgus1.dy, lessThan(mainBean1.dy));
 
           final sideAgus1 = tester.getTopLeft(find.byKey(const Key('sidebar_live_item_UC_agus')));
           final sideBean1 = tester.getTopLeft(find.byKey(const Key('sidebar_live_item_UC_bean')));
@@ -2337,8 +2339,15 @@ void main() {
           await tester.pumpAndSettle();
           expect(liveSearchCalls, 1);
 
-          // Creator yang belum di-follow muncul dan bisa langsung di-Subscribe
+          // Creator List default minimize -> expand pakai toggle -> buka menu 3 titik -> Subscribe & View YouTube Creator
+          expect(find.byKey(const Key('search_creators_toggle')), findsOneWidget);
+          expect(find.byKey(const Key('live_search_creator_card_UC_mrbean')), findsNothing);
+          await tester.tap(find.byKey(const Key('search_creators_toggle')));
+          await tester.pumpAndSettle();
           expect(find.byKey(const Key('live_search_creator_card_UC_mrbean')), findsOneWidget);
+          await tester.tap(find.byKey(const Key('live_creator_menu_btn_UC_mrbean')));
+          await tester.pumpAndSettle();
+          expect(find.text('View YouTube Creator'), findsOneWidget);
           await tester.tap(find.byKey(const Key('subscribe_search_channel_UC_mrbean')));
           await tester.pumpAndSettle();
           expect(mrBeanSubscribed, isTrue);
