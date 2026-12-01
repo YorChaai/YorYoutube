@@ -354,7 +354,7 @@ void main() {
       await tester.tap(find.byKey(const Key('calendar_month_dropdown')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Desember'),
+        find.text('Desember').last,
         150,
         scrollable: find.byType(Scrollable).last,
       );
@@ -2023,6 +2023,16 @@ void main() {
         }
         if (host == 'www.googleapis.com' && path == '/youtube/v3/videos') {
           final reqIds = (uri.queryParameters['id'] ?? '').split(',');
+          final nowUtc = DateTime.now().toUtc();
+          final oldIso = nowUtc
+              .subtract(const Duration(minutes: 2))
+              .toIso8601String();
+          final freshIso1 = nowUtc
+              .add(const Duration(minutes: 1))
+              .toIso8601String();
+          final freshIso2 = nowUtc
+              .add(const Duration(minutes: 2))
+              .toIso8601String();
           final catalog = <String, Map<String, dynamic>>{
             'vid_web_old': {
               'id': 'vid_web_old',
@@ -2030,7 +2040,7 @@ void main() {
                 'channelId': cid,
                 'channelTitle': 'Web Demo Creator',
                 'title': 'Video Lama 2 Hari Lalu',
-                'publishedAt': '2026-11-14T10:00:00Z',
+                'publishedAt': oldIso,
                 'liveBroadcastContent': 'none',
                 'thumbnails': {'high': {'url': 'https://i.ytimg.com/vi/vid_web_old/hqdefault.jpg'}},
               },
@@ -2043,7 +2053,7 @@ void main() {
                 'channelId': cid,
                 'channelTitle': 'Web Demo Creator',
                 'title': 'Video Terbaru Hari Ini',
-                'publishedAt': '2026-11-16T06:00:00Z',
+                'publishedAt': freshIso1,
                 'liveBroadcastContent': 'none',
                 'thumbnails': {'high': {'url': 'https://i.ytimg.com/vi/vid_web_fresh/hqdefault.jpg'}},
               },
@@ -2056,7 +2066,7 @@ void main() {
                 'channelId': cid,
                 'channelTitle': 'Web Demo Creator',
                 'title': 'Live Stream VOD Hari Ini',
-                'publishedAt': '2026-11-16T07:00:00Z',
+                'publishedAt': freshIso2,
                 'liveBroadcastContent': 'none',
                 'thumbnails': {'high': {'url': 'https://i.ytimg.com/vi/vid_stream_fresh/hqdefault.jpg'}},
               },
@@ -2284,6 +2294,147 @@ void main() {
               'total_pages': 1,
               'live_streams': livePayload,
             };
+          }
+          return {'status': 'ok'};
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'Search clears when entering creator, restores on Back, and real-time channel search allows subscribing',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final channelsList = <Map<String, dynamic>>[
+        {
+          'channel_id': 'UC_fajrul',
+          'title': 'Fajrul Fx',
+          'thumbnail_url': '',
+          'video_count': 1,
+          'watched_count': 5,
+          'views_total': 5,
+          'is_hidden': 0,
+          'status': 'subscribed',
+        },
+      ];
+      var mrBeanSubscribed = false;
+      var liveSearchCalls = 0;
+
+      await HttpOverrides.runZoned(
+        () async {
+          await tester.pumpWidget(const PersonalYouTubeApp());
+          await tester.pumpAndSettle();
+
+          // 1. Cari "Mr Bean" di All Creator (real-time search hanya berjalan saat submit)
+          final searchField = find.byType(TextField).first;
+          await tester.enterText(searchField, 'Mr Bean');
+          await tester.pumpAndSettle();
+          expect(liveSearchCalls, 0);
+
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+          expect(liveSearchCalls, 1);
+
+          // Creator yang belum di-follow muncul dan bisa langsung di-Subscribe
+          expect(find.byKey(const Key('live_search_creator_card_UC_mrbean')), findsOneWidget);
+          await tester.tap(find.byKey(const Key('subscribe_search_channel_UC_mrbean')));
+          await tester.pumpAndSettle();
+          expect(mrBeanSubscribed, isTrue);
+
+          // 2. Masuk ke creator spesifik (Fajrul Fx) -> search bar ter-reset agar video Fajrul Fx terlihat
+          await tester.tap(find.text('Fajrul Fx').first);
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(searchField).controller?.text, isEmpty);
+          expect(find.text('Video Fisika Fajrul'), findsOneWidget);
+
+          // 3. Tekan Back dari creator spesifik -> kembali ke All Creator & search "Mr Bean" muncul lagi
+          final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
+          await widgetsAppState.didPopRoute();
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(searchField).controller?.text, 'Mr Bean');
+        },
+        createHttpClient: (_) => _TestBackendHttpClient((method, uri) {
+          if (uri.path == '/api/state') {
+            return {
+              'status': 'ok',
+              'channels': channelsList,
+              'live_streams': const [],
+              'has_api_key': true,
+              'api_key_preview': 'AIza...',
+              'has_oauth_token': false,
+              'session_state': {'hide_filter': 'unhide', 'sidebar_mode': 'full'},
+              'refresh_state': {'running': false, 'progress': 0, 'done_ready': false, 'new_videos': 0},
+            };
+          }
+          if (uri.path == '/api/videos') {
+            final cid = uri.queryParameters['channel_id'] ?? '';
+            final q = (uri.queryParameters['q'] ?? '').toLowerCase();
+            if (cid == 'UC_fajrul' && q.isEmpty) {
+              return {
+                'items': [
+                  {
+                    'video_id': 'vid_f_1',
+                    'channel_id': 'UC_fajrul',
+                    'channel_title': 'Fajrul Fx',
+                    'title': 'Video Fisika Fajrul',
+                    'thumbnail_url': '',
+                    'published_at': '2026-12-01T05:00:00Z',
+                    'view_count': 1000,
+                    'like_count': 50,
+                    'duration': '10:00',
+                    'duration_seconds': 600,
+                    'watched_count': 5,
+                    'is_live': 0,
+                  },
+                ],
+                'total': 1,
+                'page': 1,
+                'limit': 50,
+                'total_pages': 1,
+                'live_streams': const [],
+              };
+            }
+            return {
+              'items': const [],
+              'total': 0,
+              'page': 1,
+              'limit': 50,
+              'total_pages': 1,
+              'live_streams': const [],
+            };
+          }
+          if (uri.path == '/api/youtube/search-channels') {
+            liveSearchCalls++;
+            return {
+              'status': 'ok',
+              'items': [
+                {
+                  'channel_id': 'UC_mrbean',
+                  'title': 'Classic Mr Bean Official',
+                  'handle': '@MrBean',
+                  'thumbnail_url': '',
+                  'subscriber_count': 34000000,
+                  'yt_video_count': 1200,
+                  'is_subscribed': mrBeanSubscribed,
+                },
+              ],
+            };
+          }
+          if (uri.path == '/api/channels' && method == 'POST') {
+            mrBeanSubscribed = true;
+            channelsList.add({
+              'channel_id': 'UC_mrbean',
+              'title': 'Classic Mr Bean Official',
+              'thumbnail_url': '',
+              'video_count': 1,
+              'watched_count': 0,
+              'views_total': 0,
+              'is_hidden': 0,
+              'status': 'subscribed',
+            });
+            return {'status': 'ok', 'channel': channelsList.last, 'videos_synced': 1};
           }
           return {'status': 'ok'};
         }),

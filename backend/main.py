@@ -592,6 +592,27 @@ def get_channels_list(hide_filter: str = "both") -> dict:
     return {"status": "ok", "channels": channels, "hide_filter": hide_filter}
 
 
+@app.get("/api/youtube/search-channels")
+def search_youtube_channels_endpoint(q: str = "", limit: int = 8) -> dict:
+    """Cari creator/channel YouTube secara real-time melalui YouTube API (hanya saat user melakukan pencarian)."""
+    api_key = db.get_setting("api_key", "")
+    oauth_token = db.get_setting("oauth_token", "")
+    if not api_key and not oauth_token:
+        raise HTTPException(status_code=400, detail="API Key atau OAuth Token belum terpasang.")
+    try:
+        items = youtube_sync.search_youtube_channels_live(
+            q=q,
+            api_key=api_key,
+            oauth_token=oauth_token,
+            limit=limit,
+        )
+        return {"status": "ok", "items": items}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Gagal mencari channel YouTube: {e}")
+
+
 @app.post("/api/channels")
 def add_channel(payload: AddChannelPayload) -> dict:
     api_key = db.get_setting("api_key", "")

@@ -138,6 +138,92 @@ def resolve_and_add_channel(identifier: str, api_key: str = "", oauth_token: str
         return {"channel_id": cid, "title": title, "handle": handle, "uploads_playlist_id": uploads_pid}
 
 
+def search_youtube_channels_live(
+    q: str,
+    api_key: str = "",
+    oauth_token: str = "",
+    limit: int = 8,
+) -> list[dict]:
+    """Cari creator/channel YouTube secara real-time via YouTube API tanpa cache atau menyimpan ke DB."""
+    q_clean = (q or "").strip()
+    if not q_clean:
+        return []
+    params, headers = _auth_params_headers(api_key, oauth_token)
+    if not params and not headers:
+        raise ValueError("API Key atau OAuth Token belum terpasang.")
+
+    max_res = max(1, min(int(limit or 8), 20))
+    subscribed_ids = {
+        c["channel_id"]
+        for c in db.list_channels(hide_filter="both")
+        if not c["channel_id"].startswith("UC_demo_")
+    }
+
+    with httpx.Client(timeout=12.0) as client:
+        s_resp = client.get(
+            f"{YT_API_BASE}/search",
+            params={
+                **params,
+                "part": "snippet",
+                "q": q_clean,
+                "type": "channel",
+                "maxResults": max_res,
+            },
+            headers=headers,
+        )
+        s_data = _safe_json(s_resp)
+        if s_resp.status_code != 200 or "error" in s_data:
+            err_msg = s_data.get("error", {}).get("message", f"YouTube search error ({s_resp.status_code})")
+            raise RuntimeError(err_msg)
+
+        ordered_cids: list[str] = []
+        fallback_snippets: dict[str, dict] = {}
+        for item in s_data.get("items", []) or []:
+            snip = item.get("snippet", {}) or {}
+            cid = str(snip.get("channelId") or (item.get("id", {}) or {}).get("channelId") or "").strip()
+            if cid and cid not in fallback_snippets:
+                ordered_cids.append(cid)
+                fallback_snippets[cid] = snip
+
+        if not ordered_cids:
+            return []
+
+        details_by_cid: dict[str, dict] = {}
+        c_resp = client.get(
+            f"{YT_API_BASE}/channels",
+            params={
+                **params,
+                "part": "snippet,statistics",
+                "id": ",".join(ordered_cids),
+            },
+            headers=headers,
+        )
+        c_data = _safe_json(c_resp)
+        if c_resp.status_code == 200 and "error" not in c_data:
+            for ch in c_data.get("items", []) or []:
+                details_by_cid[ch["id"]] = ch
+
+        results: list[dict] = []
+        for cid in ordered_cids:
+            ch = details_by_cid.get(cid, {})
+            snip = ch.get("snippet") or fallback_snippets.get(cid) or {}
+            stats = ch.get("statistics", {}) or {}
+            thumbs = snip.get("thumbnails", {}) or {}
+            thumb_url = (thumbs.get("medium") or thumbs.get("default") or thumbs.get("high") or {}).get("url", "")
+            results.append(
+                {
+                    "channel_id": cid,
+                    "title": snip.get("title") or cid,
+                    "handle": snip.get("customUrl") or "",
+                    "thumbnail_url": thumb_url,
+                    "subscriber_count": int(stats.get("subscriberCount") or 0),
+                    "yt_video_count": int(stats.get("videoCount") or 0),
+                    "is_subscribed": cid in subscribed_ids,
+                }
+            )
+        return results
+
+
 def import_oauth_subscriptions(oauth_token: str, mode: str = "subscriptions") -> int:
     """
     mode='subscriptions' -> channel yang kamu subscribe (mine=true)
@@ -889,26 +975,26 @@ def refresh_all_channels_comprehensive(
                             rss_state["ok"] += 1
                             rss_state["dead"] = False
                         return getattr(r, "text", "") or ""
-                    if r.status_code == 404:
+                    if r.status_code in (404, 429):
                         with rss_lock:
                             rss_state["fail"] += 1
-                            if rss_state["ok"] == 0 and rss_state["fail"] >= 12:
+                            if rss_state["ok"] == 0 and rss_state["fail"] >= 6:
                                 rss_state["dead"] = True
                         return ""
-                    if r.status_code in (429, 500, 502, 503, 504) and attempt == 0:
-                        time.sleep(0.15)
+                    if r.status_code in (500, 502, 503, 504) and attempt == 0:
+                        time.sleep(0.1)
                         continue
                     with rss_lock:
                         rss_state["fail"] += 1
-                        if rss_state["ok"] == 0 and rss_state["fail"] >= 12:
+                        if rss_state["ok"] == 0 and rss_state["fail"] >= 6:
                             rss_state["dead"] = True
                     return ""
                 except Exception:
                     if attempt == 0:
-                        time.sleep(0.15)
+                        time.sleep(0.1)
             with rss_lock:
                 rss_state["fail"] += 1
-                if rss_state["ok"] == 0 and rss_state["fail"] >= 12:
+                if rss_state["ok"] == 0 and rss_state["fail"] >= 6:
                     rss_state["dead"] = True
             return ""
 
@@ -1005,7 +1091,7 @@ def refresh_all_channels_comprehensive(
                                 found.append((v, cid, False, True))
             return found, channel_ok
 
-        with ThreadPoolExecutor(max_workers=25) as pool:
+        with ThreadPoolExecutor(max_workers=35) as pool:
             futures = [pool.submit(_check_channel, ch) for ch in real_chs]
             for fut in as_completed(futures):
                 done_count += 1

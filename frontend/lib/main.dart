@@ -131,6 +131,12 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       'unhide'; // 'unhide' | 'both' | 'hide' (selalu 'unhide' saat buka aplikasi)
   String selectedChannelId = '';
   String searchQuery = '';
+  String _savedHomeSearchQuery = '';
+  String _savedHomeSearchCtrlText = '';
+  List<Map<String, dynamic>> _liveChannelSearchResults = [];
+  bool _searchingChannelsLive = false;
+  int _liveChannelSearchSeq = 0;
+  final Set<String> _subscribingChannelIds = {};
   bool get _isHpDevice =>
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
@@ -1192,18 +1198,24 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         'http://172.18.164.232:8000',
         'http://192.168.68.52:8000',
         'http://192.168.68.54:8000',
-      };
-      for (final candidate in candidates) {
-        try {
-          final r = await http
-              .get(Uri.parse('$candidate/api/state'))
-              .timeout(const Duration(milliseconds: 1200));
-          if (r.statusCode == 200) {
-            baseUrl = candidate;
-            stateRes = r;
-            break;
-          }
-        } catch (_) {}
+      }.toList();
+      final probeResults = await Future.wait(
+        candidates.map((candidate) async {
+          try {
+            final r = await http
+                .get(Uri.parse('$candidate/api/state'))
+                .timeout(const Duration(milliseconds: 1200));
+            if (r.statusCode == 200) return (candidate, r);
+          } catch (_) {}
+          return null;
+        }),
+      );
+      for (final hit in probeResults) {
+        if (hit != null) {
+          baseUrl = hit.$1;
+          stateRes = hit.$2;
+          break;
+        }
       }
       if (stateRes != null && stateRes.statusCode == 200) {
         final sData = jsonDecode(stateRes.body);
@@ -2216,7 +2228,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       var rssDead = false;
       var quotaExceeded = false;
       var okChannels = 0;
-      final maxConc = kIsWeb ? 18 : 12;
+      final maxConc = kIsWeb ? 18 : 16;
       final concurrency = targetChs.length < maxConc ? targetChs.length : maxConc;
 
       Future<String?> fetchRss(Uri uri) async {
@@ -2231,27 +2243,26 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               rssDead = false;
               return res.body;
             }
-            if (res.statusCode == 404) {
+            if (res.statusCode == 404 || res.statusCode == 429) {
               rssFailCount++;
-              if (rssOkCount == 0 && rssFailCount >= 12) rssDead = true;
+              if (rssOkCount == 0 && rssFailCount >= 6) rssDead = true;
               return null;
             }
-            if ((res.statusCode == 429 || res.statusCode >= 500) &&
-                attempt == 0) {
-              await Future.delayed(const Duration(milliseconds: 200));
+            if (res.statusCode >= 500 && attempt == 0) {
+              await Future.delayed(const Duration(milliseconds: 120));
               continue;
             }
             rssFailCount++;
-            if (rssOkCount == 0 && rssFailCount >= 12) rssDead = true;
+            if (rssOkCount == 0 && rssFailCount >= 6) rssDead = true;
             return null;
           } catch (_) {
             if (attempt == 0) {
-              await Future.delayed(const Duration(milliseconds: 200));
+              await Future.delayed(const Duration(milliseconds: 120));
             }
           }
         }
         rssFailCount++;
-        if (rssOkCount == 0 && rssFailCount >= 12) rssDead = true;
+        if (rssOkCount == 0 && rssFailCount >= 6) rssDead = true;
         return null;
       }
 
@@ -6292,11 +6303,36 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     _saveUiPreferences(newSidebarMode: nextMode);
   }
 
-  void _selectChannelTab(String cid) {
+  void _selectChannelTab(String cid, {bool restoreHomeSearch = false}) {
     final tabKey = cid.isEmpty ? 'home' : cid;
     final savedLimit = tabLimits[tabKey] ?? defaultLimit;
     final isMobileScreen = MediaQuery.of(context).size.width < 750;
     setState(() {
+      if (cid.isNotEmpty) {
+        if (selectedChannelId.isEmpty) {
+          _savedHomeSearchQuery = searchQuery;
+          _savedHomeSearchCtrlText = _searchCtrl.text;
+        }
+        _searchCtrl.clear();
+        searchQuery = '';
+        _showMobileSearch = false;
+        _liveChannelSearchResults = [];
+        _searchingChannelsLive = false;
+      } else if (restoreHomeSearch) {
+        final restoredText = _savedHomeSearchCtrlText.isNotEmpty
+            ? _savedHomeSearchCtrlText
+            : _savedHomeSearchQuery;
+        searchQuery = _savedHomeSearchQuery;
+        _searchCtrl.text = restoredText;
+        _searchCtrl.selection = TextSelection.collapsed(
+          offset: restoredText.length,
+        );
+        if (isMobileScreen && restoredText.isNotEmpty) {
+          _showMobileSearch = true;
+        }
+        _savedHomeSearchQuery = '';
+        _savedHomeSearchCtrlText = '';
+      }
       selectedChannelId = cid;
       if (isMobileScreen && sidebarMode == 'full') {
         sidebarMode = 'hidden';
@@ -6310,9 +6346,16 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       Navigator.of(context).pop();
     }
     _fetchVideos();
+    if (restoreHomeSearch && cid.isEmpty && searchQuery.trim().isNotEmpty) {
+      _searchLiveYouTubeChannels(searchQuery);
+    }
   }
 
   void _resetHomeAndClearSearch() {
+    _savedHomeSearchQuery = '';
+    _savedHomeSearchCtrlText = '';
+    _liveChannelSearchResults = [];
+    _searchingChannelsLive = false;
     _searchCtrl.clear();
     searchQuery = '';
     _showMobileSearch = false;
@@ -6367,12 +6410,19 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   Future<void> _maybeAutoPurgeStandaloneShorts() async {
     if (kIsWeb || _purgingShorts) return;
     if (_standaloneShortCandidates().isEmpty) return;
-    await _purgeStandaloneShorts(showFeedback: false);
+    await _purgeStandaloneShorts(showFeedback: false, maxCandidates: 200);
   }
 
-  Future<int> _purgeStandaloneShorts({bool showFeedback = false}) async {
+  Future<int> _purgeStandaloneShorts({
+    bool showFeedback = false,
+    int? maxCandidates,
+  }) async {
     if (kIsWeb || _purgingShorts) return 0;
-    final candidates = _standaloneShortCandidates();
+    final allCandidates = _standaloneShortCandidates();
+    final candidates = (maxCandidates != null &&
+            allCandidates.length > maxCandidates)
+        ? allCandidates.sublist(0, maxCandidates)
+        : allCandidates;
     if (candidates.isEmpty) {
       if (showFeedback && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -6550,7 +6600,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     }
     // Jika sedang membuka 1 creator tertentu, Back kembali ke Semua Follower
     if (selectedChannelId.isNotEmpty) {
-      _selectChannelTab('');
+      _selectChannelTab('', restoreHomeSearch: true);
       return;
     }
     await _showExitConfirmDialog();
@@ -6651,11 +6701,186 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   }
 
   void _submitSearch([String? value]) {
+    final nextQ = value ?? _searchCtrl.text;
     setState(() {
-      searchQuery = value ?? _searchCtrl.text;
+      searchQuery = nextQ;
       currentPage = 1;
+      if (nextQ.trim().isEmpty) {
+        _liveChannelSearchResults = [];
+        _searchingChannelsLive = false;
+      }
     });
     _fetchVideos();
+    if (selectedChannelId.isEmpty && nextQ.trim().isNotEmpty) {
+      _searchLiveYouTubeChannels(nextQ);
+    }
+  }
+
+  Future<void> _searchLiveYouTubeChannels(String rawQuery) async {
+    final qClean = rawQuery.trim();
+    if (qClean.isEmpty || selectedChannelId.isNotEmpty) return;
+    final seq = ++_liveChannelSearchSeq;
+    if (mounted) {
+      setState(() => _searchingChannelsLive = true);
+    }
+    try {
+      final results = <Map<String, dynamic>>[];
+      if (!isStandaloneMode) {
+        final uri = Uri.parse('$baseUrl/api/youtube/search-channels').replace(
+          queryParameters: {'q': qClean, 'limit': '8'},
+        );
+        final res = await http.get(uri).timeout(const Duration(seconds: 12));
+        if (!mounted || seq != _liveChannelSearchSeq) return;
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          for (final item in (data['items'] as List?) ?? const []) {
+            if (item is Map) {
+              results.add(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+      } else if (localApiKey.trim().isNotEmpty) {
+        final sUri = Uri.https('www.googleapis.com', '/youtube/v3/search', {
+          'part': 'snippet',
+          'q': qClean,
+          'type': 'channel',
+          'maxResults': '8',
+          'key': localApiKey.trim(),
+        });
+        final sRes = await http.get(sUri).timeout(const Duration(seconds: 12));
+        if (!mounted || seq != _liveChannelSearchSeq) return;
+        if (sRes.statusCode == 200) {
+          final sData = jsonDecode(sRes.body);
+          final orderedCids = <String>[];
+          final snipsByCid = <String, Map<String, dynamic>>{};
+          for (final item in (sData['items'] as List?) ?? const []) {
+            if (item is! Map) continue;
+            final snip = (item['snippet'] as Map?) ?? const {};
+            final cid = (snip['channelId'] ?? item['id']?['channelId'] ?? '')
+                .toString()
+                .trim();
+            if (cid.isNotEmpty && !snipsByCid.containsKey(cid)) {
+              orderedCids.add(cid);
+              snipsByCid[cid] = Map<String, dynamic>.from(snip);
+            }
+          }
+          final detailsByCid = <String, Map<String, dynamic>>{};
+          if (orderedCids.isNotEmpty) {
+            final cUri = Uri.https('www.googleapis.com', '/youtube/v3/channels', {
+              'part': 'snippet,statistics',
+              'id': orderedCids.join(','),
+              'key': localApiKey.trim(),
+            });
+            final cRes =
+                await http.get(cUri).timeout(const Duration(seconds: 12));
+            if (!mounted || seq != _liveChannelSearchSeq) return;
+            if (cRes.statusCode == 200) {
+              final cData = jsonDecode(cRes.body);
+              for (final ch in (cData['items'] as List?) ?? const []) {
+                if (ch is Map) {
+                  final id = (ch['id'] ?? '').toString();
+                  if (id.isNotEmpty) {
+                    detailsByCid[id] = Map<String, dynamic>.from(ch);
+                  }
+                }
+              }
+            }
+          }
+          final subIds = _localChannels
+              .where((c) => (c['status'] ?? 'subscribed') != 'unfollowed')
+              .map((c) => (c['channel_id'] ?? '').toString())
+              .toSet();
+          for (final cid in orderedCids) {
+            final ch = detailsByCid[cid] ?? const <String, dynamic>{};
+            final snip =
+                (ch['snippet'] as Map?) ?? snipsByCid[cid] ?? const {};
+            final stats = (ch['statistics'] as Map?) ?? const {};
+            final thumbs = (snip['thumbnails'] as Map?) ?? const {};
+            final thumbUrl = (thumbs['medium']?['url'] ??
+                    thumbs['default']?['url'] ??
+                    thumbs['high']?['url'] ??
+                    '')
+                .toString();
+            results.add({
+              'channel_id': cid,
+              'title': (snip['title'] ?? cid).toString(),
+              'handle': (snip['customUrl'] ?? '').toString(),
+              'thumbnail_url': thumbUrl,
+              'subscriber_count':
+                  int.tryParse((stats['subscriberCount'] ?? '0').toString()) ??
+                      0,
+              'yt_video_count':
+                  int.tryParse((stats['videoCount'] ?? '0').toString()) ?? 0,
+              'is_subscribed': subIds.contains(cid),
+            });
+          }
+        }
+      }
+      if (!mounted || seq != _liveChannelSearchSeq) return;
+      setState(() {
+        _liveChannelSearchResults = results;
+        _searchingChannelsLive = false;
+      });
+    } catch (_) {
+      if (mounted && seq == _liveChannelSearchSeq) {
+        setState(() => _searchingChannelsLive = false);
+      }
+    }
+  }
+
+  Future<void> _subscribeFromLiveSearch(Map<String, dynamic> ch) async {
+    final cid = (ch['channel_id'] ?? '').toString().trim();
+    final title = (ch['title'] ?? cid).toString();
+    if (cid.isEmpty || _subscribingChannelIds.contains(cid)) return;
+    setState(() => _subscribingChannelIds.add(cid));
+    try {
+      if (!isStandaloneMode) {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/api/channels'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'identifier': cid}),
+            )
+            .timeout(const Duration(seconds: 25));
+        if (res.statusCode != 200) {
+          final err = jsonDecode(res.body);
+          throw Exception(err['detail'] ?? 'Gagal subscribe channel');
+        }
+      } else {
+        await _standaloneAddAndSyncChannel(cid);
+        await _saveStandaloneData();
+      }
+      if (!mounted) return;
+      setState(() {
+        _subscribingChannelIds.remove(cid);
+        for (final item in _liveChannelSearchResults) {
+          if ((item['channel_id'] ?? '').toString() == cid) {
+            item['is_subscribed'] = true;
+          }
+        }
+      });
+      await _fetchVideos();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF1B5E20),
+            content: Text('✅ Berhasil subscribe "$title"!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _subscribingChannelIds.remove(cid));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text(
+              '⚠️ Gagal subscribe "$title": ${e.toString().replaceAll("Exception: ", "")}',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildSearchInputBox({
@@ -7449,7 +7674,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                   icon: Icons.home_filled,
                   title: 'Semua Follower (${sidebarChannels.length})',
                   selected: selectedChannelId.isEmpty,
-                  onTap: () => _selectChannelTab(''),
+                  onTap: () => _selectChannelTab('', restoreHomeSearch: true),
                 ),
               ),
               if (forceFull)
@@ -9334,14 +9559,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: isSearchMatch
-            ? () {
-                _searchCtrl.clear();
-                searchQuery = '';
-                _showMobileSearch = false;
-                _selectChannelTab(cid);
-              }
-            : null,
+        onTap: isSearchMatch ? () => _selectChannelTab(cid) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
@@ -9438,6 +9656,150 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     );
   }
 
+  Widget _buildLiveSearchCreatorCard(Map<String, dynamic> ch) {
+    final cid = (ch['channel_id'] ?? '').toString();
+    final title = (ch['title'] ?? cid).toString();
+    final handle = (ch['handle'] ?? '').toString();
+    final thumbUrl = (ch['thumbnail_url'] ?? '').toString();
+    final ytSubs =
+        int.tryParse((ch['subscriber_count'] ?? 0).toString()) ?? 0;
+    final ytVids = int.tryParse((ch['yt_video_count'] ?? 0).toString()) ?? 0;
+    final isSubscribed = ch['is_subscribed'] == true ||
+        channels.any(
+          (c) =>
+              (c['channel_id'] ?? '').toString() == cid &&
+              (c['status'] ?? 'subscribed') != 'unfollowed',
+        );
+    final isBusy = _subscribingChannelIds.contains(cid);
+
+    final metaParts = <String>[
+      if (handle.isNotEmpty) handle,
+      if (ytSubs > 0) '${_formatCompactNumber(ytSubs)} subscribers',
+      if (ytVids > 0) '${_formatCompactNumber(ytVids)} video',
+    ];
+
+    return Container(
+      key: Key('live_search_creator_card_$cid'),
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF181818),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF2D2D2D)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: isSubscribed ? () => _selectChannelTab(cid) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: const Color(0xFF383838),
+                backgroundImage:
+                    thumbUrl.isNotEmpty ? NetworkImage(thumbUrl) : null,
+                onBackgroundImageError: thumbUrl.isNotEmpty ? (_, _) {} : null,
+                child: Text(
+                  title.isNotEmpty ? title[0].toUpperCase() : '?',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    if (metaParts.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        metaParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white60,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              isSubscribed
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF272727),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Text(
+                        'Subscribed',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    )
+                  : ElevatedButton.icon(
+                      key: Key('subscribe_search_channel_$cid'),
+                      onPressed: isBusy
+                          ? null
+                          : () => _subscribeFromLiveSearch(ch),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF0033),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 34),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      icon: isBusy
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.person_add_alt_1, size: 15),
+                      label: Text(
+                        isBusy ? 'Menyimpan...' : 'Subscribe',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCreatorSection() {
     if (selectedChannelId.isNotEmpty) {
       final activeCh = channels.cast<Map<String, dynamic>?>().firstWhere(
@@ -9449,7 +9811,17 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     }
 
     final matches = _matchingSearchChannels();
-    if (matches.isEmpty) return const SizedBox.shrink();
+    final matchedIds =
+        matches.map((c) => (c['channel_id'] ?? '').toString()).toSet();
+    final liveUnfollowed = _liveChannelSearchResults
+        .where(
+          (c) => !matchedIds.contains((c['channel_id'] ?? '').toString()),
+        )
+        .toList();
+
+    if (matches.isEmpty && liveUnfollowed.isEmpty && !_searchingChannelsLive) {
+      return const SizedBox.shrink();
+    }
 
     return Column(
       key: const Key('search_creators_section'),
@@ -9457,6 +9829,38 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       children: [
         for (final ch in matches)
           _buildCreatorHeaderCard(ch, isSearchMatch: true),
+        if (_searchingChannelsLive)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 6, 18, 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text(
+                  'Mencari creator YouTube secara real-time...',
+                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ],
+            ),
+          ),
+        if (liveUnfollowed.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 6, 18, 2),
+            child: Text(
+              'Creator YouTube Lainnya (Real-Time)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.white60,
+              ),
+            ),
+          ),
+          for (final ch in liveUnfollowed) _buildLiveSearchCreatorCard(ch),
+        ],
       ],
     );
   }
@@ -9783,9 +10187,6 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                 tooltip: 'Opsi Creator',
                 onSelected: (value) {
                   if (value == 'open_channel' && channelId.isNotEmpty) {
-                    _searchCtrl.clear();
-                    searchQuery = '';
-                    _showMobileSearch = false;
                     _selectChannelTab(channelId);
                   } else if (value == 'transcript') {
                     _showTranscriptPromptDialog(v);

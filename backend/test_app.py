@@ -1385,10 +1385,84 @@ def test_refresh_falls_back_to_web_tabs_when_rss_returns_404(isolated_client, mo
     monkeypatch.setattr(youtube_sync.httpx, "Client", _FakeClient)
     added = youtube_sync.refresh_all_channels_comprehensive(db.list_channels(), api_key="FAKE_KEY")
     assert added == 2
-    res = db.query_videos(limit=50, page=1)
+    res = db.query_videos(channel_id="UC_web_1", limit=50, page=1)
     ids = [v["video_id"] for v in res["items"]]
-    assert ids[:2] == ["vid_web_stream_1", "vid_web_new_1"]
+    assert ids == ["vid_web_stream_1", "vid_web_new_1"]
     assert "vid_web_short_skip" not in ids
+
+
+def test_live_channel_search_returns_unfollowed_channels_without_caching(isolated_client, monkeypatch):
+    """Pencarian creator real-time mengembalikan channel YouTube yang belum di-follow tanpa menyimpannya ke DB lokal."""
+    import youtube_sync
+
+    db.set_setting("api_key", "FAKE_KEY")
+    db.upsert_channel(channel_id="UC_followed", title="Followed Bean", uploads_playlist_id="UU_followed")
+
+    class _Resp:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None, headers=None):
+            u = str(url)
+            if u.endswith("/search"):
+                assert params.get("type") == "channel"
+                assert params.get("q") == "Mr Bean"
+                return _Resp(
+                    200,
+                    {
+                        "items": [
+                            {"id": {"channelId": "UC_mr_bean_new"}, "snippet": {"channelId": "UC_mr_bean_new", "title": "Mr Bean Official"}},
+                            {"id": {"channelId": "UC_followed"}, "snippet": {"channelId": "UC_followed", "title": "Followed Bean"}},
+                        ]
+                    },
+                )
+            if u.endswith("/channels"):
+                return _Resp(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "UC_mr_bean_new",
+                                "snippet": {"title": "Mr Bean Official", "customUrl": "@MrBean", "thumbnails": {}},
+                                "statistics": {"subscriberCount": "34000000", "videoCount": "1500"},
+                            },
+                            {
+                                "id": "UC_followed",
+                                "snippet": {"title": "Followed Bean", "customUrl": "@FollowedBean", "thumbnails": {}},
+                                "statistics": {"subscriberCount": "100", "videoCount": "10"},
+                            },
+                        ]
+                    },
+                )
+            return _Resp(404)
+
+    monkeypatch.setattr(youtube_sync.httpx, "Client", _FakeClient)
+    resp = isolated_client.get("/api/youtube/search-channels", params={"q": "Mr Bean"})
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert len(items) == 2
+    assert items[0]["channel_id"] == "UC_mr_bean_new"
+    assert items[0]["is_subscribed"] is False
+    assert items[0]["subscriber_count"] == 34000000
+    assert items[1]["channel_id"] == "UC_followed"
+    assert items[1]["is_subscribed"] is True
+    # Pastikan tidak tersimpan/cache ke DB sebelum user menekan Subscribe
+    stored_ids = {c["channel_id"] for c in db.list_channels(hide_filter="both")}
+    assert "UC_mr_bean_new" not in stored_ids
 
 
 
