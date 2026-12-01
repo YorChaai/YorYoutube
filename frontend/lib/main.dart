@@ -1968,8 +1968,53 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     return null;
   }
 
+  static final RegExp _fastGridIdRegex = RegExp(
+    r'"(?:videoId|contentId)"\s*:\s*"([a-zA-Z0-9_-]{6,})"',
+  );
+
   ({List<(String vid, bool isLiveHint)> items, bool hasStreamsTab, bool ok})
       _extractWebTabVideos(String html, String expectedSuffix, {int limit = 15}) {
+    // Fast-path tanpa jsonDecode(500KB) agar 1.100+ channel di HP cepat 5x+
+    final tbIdx = html.indexOf('"twoColumnBrowseResultsRenderer"');
+    if (tbIdx >= 0) {
+      final rgIdx = html.indexOf('"richGridRenderer":{"contents":[', tbIdx);
+      if (rgIdx > tbIdx) {
+        final hasStreamsTab = html.indexOf('/streams"', tbIdx) >= 0;
+        final selCtxStart = rgIdx - 1800 > tbIdx ? rgIdx - 1800 : tbIdx;
+        final selCtx = html.substring(selCtxStart, rgIdx);
+        if (selCtx.contains('$expectedSuffix"') &&
+            selCtx.contains('"selected":true')) {
+          final sliceEnd =
+              (rgIdx + 85000 < html.length) ? rgIdx + 85000 : html.length;
+          final gridSlice = html.substring(rgIdx, sliceEnd);
+          final results = <(String, bool)>[];
+          final seen = <String>{};
+          for (final m in _fastGridIdRegex.allMatches(gridSlice)) {
+            final vid = m.group(1) ?? '';
+            if (vid.isEmpty || !seen.add(vid)) continue;
+            final ctxStart = m.start - 180 > 0 ? m.start - 180 : 0;
+            final ctxEnd = m.end + 650 < gridSlice.length
+                ? m.end + 650
+                : gridSlice.length;
+            final itemCtx = gridSlice.substring(ctxStart, ctxEnd);
+            if (itemCtx.contains('reelItemRenderer') ||
+                itemCtx.contains('LOCKUP_CONTENT_TYPE_SHORT')) {
+              continue;
+            }
+            final isLiveHint = itemCtx.contains('BADGE_STYLE_TYPE_LIVE_NOW') ||
+                itemCtx.contains('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE') ||
+                itemCtx.contains('"text":"LIVE"') ||
+                itemCtx.contains('"style":"LIVE"');
+            results.add((vid, isLiveHint));
+            if (results.length >= limit) break;
+          }
+          if (results.isNotEmpty) {
+            return (items: results, hasStreamsTab: hasStreamsTab, ok: true);
+          }
+        }
+      }
+    }
+
     final data = _extractYtInitialData(html);
     if (data == null) {
       return (items: const [], hasStreamsTab: false, ok: false);
@@ -2228,7 +2273,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       var rssDead = false;
       var quotaExceeded = false;
       var okChannels = 0;
-      final maxConc = kIsWeb ? 18 : 16;
+      final maxConc = kIsWeb ? 18 : 30;
       final concurrency = targetChs.length < maxConc ? targetChs.length : maxConc;
 
       Future<String?> fetchRss(Uri uri) async {
@@ -2903,8 +2948,11 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           var fmtChecked = 1;
           if (probeClient != null && isLiveVal == 0 && durSec > 0 && durSec <= 185) {
             final kind = await _probeYoutubeShortKind(probeClient, vid);
-            if (kind == 'short' || (kind == 'unknown' && usingFallbackUploads)) {
+            if (kind == 'short') {
               _localVideos.removeWhere((old) => old['video_id'] == vid);
+              continue;
+            }
+            if (kind == 'unknown' && usingFallbackUploads) {
               continue;
             }
             fmtChecked = (kind == 'regular') ? 1 : 0;
@@ -2994,6 +3042,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             }
           },
         );
+        await _saveStandaloneData();
       } else {
         pollTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
           if (!mounted || !_reloadingChannelIds.contains(cid)) return;

@@ -1,17 +1,17 @@
 # Graph Report - youtube  (2026-12-01)
 
 ## Corpus Check
-- 30 files · ~134,971 words
+- 30 files · ~135,162 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: .xml 7, (none) 6, .bat 6)
 
 ## Summary
-- 810 nodes · 1209 edges · 54 communities (25 shown, 29 thin omitted)
+- 812 nodes · 1211 edges · 55 communities (27 shown, 28 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 26 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d0712478`
+- Built from commit: `f5b2dbe2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -26,7 +26,7 @@
 - main.py
 - Win32 Window Lifecycle
 - Custom Dialogs & Hold Menus
-- get_setting
+- search_and_cache_subscribed_videos
 - post
 - Flutter Plugin Registrant
 - Project Documentation
@@ -58,11 +58,12 @@
 - frontend
 - Aturan Kerja Proyek YorYoutube
 - json
-- _probe_short_kind
+- delete_channel
 - test_live_channel_search_returns_unfollowed_channels_without_caching
 - test_purge_existing_shorts_endpoint_preserves_regular_short_videos
-- purge_existing_shorts
+- set_setting
 - get_video_transcript
+- record_watch
 
 ## God Nodes (most connected - your core abstractions)
 1. `get_conn()` - 30 edges
@@ -91,23 +92,23 @@
 ## Import Cycles
 - None detected.
 
-## Communities (54 total, 29 thin omitted)
+## Communities (55 total, 28 thin omitted)
 
 ### Community 0 - "Flutter App UI Core"
 Cohesion: 0.01
-Nodes (278): accentColor, activeBgColor, _activeDayFocusListener, _activeDurationThumb, apiKeyPreview, _applyLocalFilterAndPagination, _applyPeriodChoice, _applySyncDataString (+270 more)
+Nodes (279): accentColor, activeBgColor, _activeDayFocusListener, _activeDurationThumb, apiKeyPreview, _applyLocalFilterAndPagination, _applyPeriodChoice, _applySyncDataString (+271 more)
 
 ### Community 2 - "SQLite DB & Sync Logic"
 Cohesion: 0.04
 Nodes (27): add, addStream, bufferOutput, _bytes, close, compressionState, contentLength, encoding (+19 more)
 
 ### Community 3 - "get_conn"
-Cohesion: 0.12
-Nodes (16): clear_demo_data(), duration_to_seconds(), get_conn(), init_db(), list_unchecked_short_candidates(), seed_demo_if_empty(), set_channel_hidden(), upsert_channel() (+8 more)
+Cohesion: 0.13
+Nodes (13): duration_to_seconds(), get_conn(), init_db(), seed_demo_if_empty(), set_channel_hidden(), upsert_channel(), upsert_videos(), test_background_refresh_counts_hidden_channel_new_videos() (+5 more)
 
 ### Community 4 - "youtube_sync.py"
-Cohesion: 0.16
-Nodes (15): mark_videos_not_live(), add_channel(), _auth_params_headers(), parse_iso_duration(), _parse_sync_bound(), refresh_all_channel_statistics(), refresh_all_channels_comprehensive(), resolve_and_add_channel() (+7 more)
+Cohesion: 0.15
+Nodes (14): mark_videos_not_live(), _extract_web_tab_videos(), _fetch_web_tab_videos(), _is_youtube_short(), parse_iso_duration(), _parse_sync_bound(), _probe_short_kind(), refresh_all_channels_comprehensive() (+6 more)
 
 ### Community 5 - "Flutter Windows Host View"
 Cohesion: 0.14
@@ -119,7 +120,7 @@ Nodes (13): 1. Banner & Navigasi Modul, 2. Teks Narasi Lengkap (Penulisan Ulang 
 
 ### Community 7 - "main.py"
 Cohesion: 0.13
-Nodes (6): disable_frontend_cache(), _get_permanent_limits(), get_settings(), prepare_usb_sync_bridge(), _save_permanent_limit(), update_ui_state()
+Nodes (5): disable_frontend_cache(), export_channels_csv(), import_channels_csv(), ImportCsvPayload, prepare_usb_sync_bridge()
 
 ### Community 8 - "Win32 Window Lifecycle"
 Cohesion: 0.18
@@ -129,17 +130,17 @@ Nodes (5): Scale(), Win32Window::Win32Window(), WindowClassRegistrar, class_regi
 Cohesion: 0.12
 Nodes (4): FlutterWindow, flutter_controller_, FlutterWindow::FlutterWindow(), project_
 
-### Community 10 - "get_setting"
-Cohesion: 0.21
-Nodes (10): _apply_hide_filter_clause(), get_setting(), list_channels(), list_live_videos(), ChannelReloadPayload, get_channels_list(), get_state(), get_videos() (+2 more)
+### Community 10 - "search_and_cache_subscribed_videos"
+Cohesion: 0.26
+Nodes (7): add_channel(), _auth_params_headers(), refresh_all_channel_statistics(), resolve_and_add_channel(), _safe_json(), search_and_cache_subscribed_videos(), search_youtube_channels_live()
 
 ### Community 11 - "post"
-Cohesion: 0.11
-Nodes (18): increment_channel_watched(), record_watch(), AddChannelPayload, DeviceSyncPayload, HidePayload, import_sync_bundle_endpoint(), ImportCsvPayload, refresh_youtube() (+10 more)
+Cohesion: 0.14
+Nodes (13): AddChannelPayload, DeviceSyncPayload, HidePayload, import_sync_bundle_endpoint(), refresh_youtube(), refresh_youtube_consume(), RefreshYouTubePayload, save_settings() (+5 more)
 
 ### Community 12 - "Flutter Plugin Registrant"
-Cohesion: 0.16
-Nodes (11): export_channels_csv(), export_sync_bundle_endpoint(), get_channel_reload_status(), import_channels_csv(), purge_shorts_status(), refresh_youtube_status(), serve_flutter_bootstrap(), serve_versioned_web_asset() (+3 more)
+Cohesion: 0.13
+Nodes (17): _apply_hide_filter_clause(), get_setting(), list_channels(), list_live_videos(), export_sync_bundle_endpoint(), get_channel_reload_status(), get_channels_list(), get_state() (+9 more)
 
 ### Community 13 - "Project Documentation"
 Cohesion: 0.20
@@ -150,7 +151,7 @@ Cohesion: 0.18
 Nodes (10): background_color, description, display, icons, name, orientation, prefer_related_applications, short_name (+2 more)
 
 ### Community 15 - "Frontend Docs Stub"
-Cohesion: 0.21
+Cohesion: 0.24
 Nodes (4): Win32Window, child_content_, quit_on_close_, window_handle_
 
 ### Community 16 - "db.py"
@@ -162,16 +163,12 @@ Cohesion: 0.17
 Nodes (11): 1. Petakan Arsitektur Dulu dengan Graphify, 2. Cara Mengaktifkan & Mengatur Subagent Audit Paralel, 3. Urutan Pengujian Lintas Tool (General Checklist), 4. Checklist Cepat Bug yang Paling Sering Terjadi, A. Lewat Prompt Langsung ke Agent Utama, B. Tips Agar Subagent Tidak Boros Token, Playbook Debug & Audit Aplikasi (Multi-Tool + Subagent), Tahap 1 — Static & Syntax Check (Detik Pertama) (+3 more)
 
 ### Community 19 - "_run_background_refresh"
-Cohesion: 0.28
-Nodes (6): purge_shorts_endpoint(), _run_background_refresh(), _run_short_purge_bg(), _on_prog(), _start_short_purge_bg(), _sync_live_snapshot_in_place()
+Cohesion: 0.18
+Nodes (8): ChannelReloadPayload, purge_shorts_endpoint(), reload_single_channel(), _run_background_refresh(), _run_short_purge_bg(), _on_prog(), _start_short_purge_bg(), _sync_live_snapshot_in_place()
 
 ### Community 20 - "Android Gradle Settings"
 Cohesion: 0.21
 Nodes (6): Point, x, y, Size, height, width
-
-### Community 37 - "test_sync_channel_videos_custom_range_cap_100_and_preserves_old"
-Cohesion: 0.22
-Nodes (4): set_setting(), save_settings(), SettingsPayload, test_sync_channel_videos_custom_range_cap_100_and_preserves_old()
 
 ### Community 40 - "perbandingan_notion_vs_yor_follower_8456c823.md"
 Cohesion: 0.33
@@ -186,32 +183,44 @@ Cohesion: 0.50
 Nodes (3): Cara Menjalankan, Fitur Utama, Yorpersonal YouTube Subscriptions Hub
 
 ### Community 48 - "json"
-Cohesion: 0.16
-Nodes (9): delete_channel(), _read_unsub_map(), subscribe_channel(), remove_channel(), remove_demo(), subscribe_channel_endpoint(), unfollow_channel_endpoint(), _extract_web_tab_videos() (+1 more)
+Cohesion: 0.25
+Nodes (5): _read_unsub_map(), subscribe_channel(), subscribe_channel_endpoint(), _extract_yt_initial_data(), _fetch_playlist_items_ids()
 
-### Community 49 - "_probe_short_kind"
-Cohesion: 0.21
-Nodes (7): _fetch_playlist_items_ids(), _fetch_web_tab_videos(), _is_youtube_short(), _probe_short_kind(), _check_channel(), _fetch_rss(), _rss_playlist_has_entries()
+### Community 49 - "delete_channel"
+Cohesion: 0.29
+Nodes (6): clear_demo_data(), delete_channel(), remove_channel(), remove_demo(), restore_demo(), unfollow_channel_endpoint()
+
+### Community 51 - "test_purge_existing_shorts_endpoint_preserves_regular_short_videos"
+Cohesion: 0.14
+Nodes (5): apply_short_check_batch(), list_unchecked_short_candidates(), lifespan(), test_purge_existing_shorts_endpoint_preserves_regular_short_videos(), purge_existing_shorts()
+
+### Community 52 - "set_setting"
+Cohesion: 0.40
+Nodes (6): set_setting(), _get_permanent_limits(), get_settings(), _save_permanent_limit(), UiStatePayload, update_ui_state()
+
+### Community 54 - "record_watch"
+Cohesion: 0.50
+Nodes (5): increment_channel_watched(), record_watch(), watch_channel(), watch_video(), WatchPayload
 
 ## Knowledge Gaps
-- **316 isolated node(s):** `s`, `inTrim`, `exTrim`, `inDt`, `exDt` (+311 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 554 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **29 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **317 isolated node(s):** `s`, `inTrim`, `exTrim`, `inDt`, `exDt` (+312 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 556 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **28 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `upsert_channel()` connect `get_conn` to `youtube_sync.py`, `test_sync_channel_videos_custom_range_cap_100_and_preserves_old`, `test_live_streaming_detection_and_refresh_cleanup`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `Flutter Plugin Registrant`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `test_purge_existing_shorts_endpoint_preserves_regular_short_videos`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_search_and_cache_marks_failed_short_probe_unchecked`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
+- **Why does `upsert_channel()` connect `get_conn` to `test_sync_channel_videos_custom_range_cap_100_and_preserves_old`, `test_live_streaming_detection_and_refresh_cleanup`, `main.py`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `search_and_cache_subscribed_videos`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `test_purge_existing_shorts_endpoint_preserves_regular_short_videos`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_search_and_cache_marks_failed_short_probe_unchecked`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
   _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **What connects `s`, `inTrim`, `exTrim` to the rest of the system?**
-  _316 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _317 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Flutter App UI Core` be split into smaller, more focused modules?**
-  _Cohesion score 0.006514657980456026 - nodes in this community are weakly interconnected._
-- **Why does `list_channels()` connect `get_setting` to `get_conn`, `youtube_sync.py`, `test_live_streaming_detection_and_refresh_cleanup`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `Flutter Plugin Registrant`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `_run_background_refresh`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
+  _Cohesion score 0.006472491909385114 - nodes in this community are weakly interconnected._
+- **Why does `list_channels()` connect `Flutter Plugin Registrant` to `get_conn`, `test_live_streaming_detection_and_refresh_cleanup`, `main.py`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `search_and_cache_subscribed_videos`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `_run_background_refresh`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
   _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `SQLite DB & Sync Logic` be split into smaller, more focused modules?**
   _Cohesion score 0.04081632653061224 - nodes in this community are weakly interconnected._
-- **Why does `lifespan()` connect `get_conn` to `3. Urutan Pengujian Lintas Tool (General Checklist)`, `_run_background_refresh`, `main.py`?**
+- **Why does `lifespan()` connect `test_purge_existing_shorts_endpoint_preserves_regular_short_videos` to `_run_background_refresh`, `3. Urutan Pengujian Lintas Tool (General Checklist)`, `get_conn`, `main.py`?**
   _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `get_conn` be split into smaller, more focused modules?**
-  _Cohesion score 0.11692307692307692 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.13043478260869565 - nodes in this community are weakly interconnected._

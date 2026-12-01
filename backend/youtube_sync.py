@@ -961,7 +961,7 @@ def refresh_all_channels_comprehensive(
     uulv_vids: set[str] = set()
     rss_lock = threading.Lock()
     rss_state = {"ok": 0, "fail": 0, "dead": False, "quota_exceeded": False, "ok_channels": 0}
-    limits = httpx.Limits(max_connections=60, max_keepalive_connections=40)
+    limits = httpx.Limits(max_connections=80, max_keepalive_connections=60)
     with httpx.Client(timeout=8.0, limits=limits, follow_redirects=True) as rss_client:
         def _fetch_rss(url: str) -> str:
             with rss_lock:
@@ -1091,7 +1091,7 @@ def refresh_all_channels_comprehensive(
                                 found.append((v, cid, False, True))
             return found, channel_ok
 
-        with ThreadPoolExecutor(max_workers=35) as pool:
+        with ThreadPoolExecutor(max_workers=40) as pool:
             futures = [pool.submit(_check_channel, ch) for ch in real_chs]
             for fut in as_completed(futures):
                 done_count += 1
