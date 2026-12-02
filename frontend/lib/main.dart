@@ -55,6 +55,25 @@ void reconcileChannelHideState(
   }
 }
 
+String _formatRefreshError(Object e) {
+  final raw = e.toString().replaceAll('Exception: ', '').trim();
+  final lower = raw.toLowerCase();
+  if (lower.contains('socketfailed') ||
+      lower.contains('socketexception') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('no address associated with hostname')) {
+    return 'Koneksi internet / DNS ke YouTube terputus sementara. Periksa sinyal/Wi-Fi lalu coba lagi.';
+  }
+  if (lower.contains('timeoutexception') || lower.contains('timed out')) {
+    return 'Koneksi ke YouTube timeout. Coba refresh lagi.';
+  }
+  // Jangan tampilkan query parameter key= atau URL panjang di SnackBar.
+  final sanitized = raw
+      .replaceAll(RegExp(r',?\s*uri=https?://\S+'), '')
+      .replaceAll(RegExp(r'key=[A-Za-z0-9_\-]+'), 'key=***');
+  return sanitized.length > 220 ? '${sanitized.substring(0, 220)}...' : sanitized;
+}
+
 void main() {
   runApp(const PersonalYouTubeApp());
 }
@@ -1673,7 +1692,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           throw Exception(err['detail'] ?? 'Gagal memulai Refresh YouTube');
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[_manualRefreshYouTube] error: $e\n$st');
       if (mounted) {
         setState(() {
           refreshingYouTube = false;
@@ -1684,7 +1704,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             SnackBar(
               backgroundColor: Colors.redAccent,
               content: Text(
-                '⚠️ Gagal Refresh YouTube: ${e.toString().replaceAll("Exception: ", "")}',
+                '⚠️ Gagal Refresh YouTube: ${_formatRefreshError(e)}',
               ),
             ),
           );
@@ -2574,14 +2594,15 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             'key': localApiKey,
           });
           http.Response? vRes;
-          for (var attempt = 0; attempt < 2; attempt++) {
+          for (var attempt = 0; attempt < 4; attempt++) {
             try {
               vRes = await client.get(vUri).timeout(const Duration(seconds: 15));
-              if (vRes.statusCode == 200 || attempt == 1) break;
+              if (vRes.statusCode == 200 || attempt == 3) break;
             } catch (e) {
-              if (attempt == 1) rethrow;
+              debugPrint('[_standaloneFastRefreshChannels] detailWorker attempt ${attempt + 1} error: $e');
+              if (attempt == 3) rethrow;
             }
-            await Future.delayed(const Duration(milliseconds: 250));
+            await Future.delayed(Duration(milliseconds: 300 * (attempt + 1)));
           }
           if (vRes == null) continue;
           final vData = jsonDecode(vRes.body);
@@ -3216,13 +3237,14 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[_reloadSingleCreator] error: $e\n$st');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.red.shade800,
             content: Text(
-              'Gagal memperbarui "$title": ${e.toString().replaceAll("Exception: ", "")}',
+              'Gagal memperbarui "$title": ${_formatRefreshError(e)}',
             ),
           ),
         );
