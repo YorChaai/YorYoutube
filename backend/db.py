@@ -920,6 +920,38 @@ def sync_device_data(payload: dict) -> dict:
             ).fetchall()
         ]
 
+        # 4. Jika perangkat mengirim known_video_ids, kirimkan video non-demo yang belum ada di perangkat tersebut
+        missing_videos = []
+        raw_known_ids = payload.get("known_video_ids")
+        if raw_known_ids is not None:
+            known_set = {str(x).strip() for x in raw_known_ids if str(x).strip()}
+            all_rows = conn.execute(
+                """
+                SELECT v.video_id, v.channel_id,
+                       COALESCE(c.title, '') AS channel_title,
+                       COALESCE(c.thumbnail_url, '') AS channel_thumbnail,
+                       v.title, v.thumbnail_url, v.published_at,
+                       COALESCE(v.view_count, 0) AS view_count,
+                       COALESCE(v.like_count, 0) AS like_count,
+                       COALESCE(v.duration, '') AS duration,
+                       COALESCE(v.duration_seconds, 0) AS duration_seconds,
+                       COALESCE(v.views_hp, 0) AS views_hp,
+                       COALESCE(v.views_laptop, 0) AS views_laptop,
+                       COALESCE(v.views_total, 0) AS views_total,
+                       COALESCE(c.watched_count, 0) AS watched_count,
+                       COALESCE(v.is_demo, 0) AS is_demo,
+                       COALESCE(v.is_live, 0) AS is_live,
+                       COALESCE(v.format_checked, 0) AS format_checked,
+                       COALESCE(c.is_hidden, 0) AS channel_is_hidden,
+                       COALESCE(v.updated_at, '') AS updated_at
+                FROM videos v
+                LEFT JOIN channels c ON v.channel_id = c.channel_id
+                WHERE COALESCE(v.is_demo, 0) = 0
+                  AND COALESCE(c.status, 'subscribed') != 'unfollowed'
+                """
+            ).fetchall()
+            missing_videos = [dict(r) for r in all_rows if r["video_id"] not in known_set]
+
     return {
         "status": "ok",
         "device": "laptop",
@@ -928,6 +960,7 @@ def sync_device_data(payload: dict) -> dict:
         "updated_channels_count": updated_channels_count,
         "videos": out_videos,
         "channels": out_channels,
+        "missing_videos": missing_videos,
     }
 
 

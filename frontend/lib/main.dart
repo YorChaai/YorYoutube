@@ -3162,6 +3162,43 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         final body = jsonDecode(res.body);
         syncedCount =
             int.tryParse((body['videos_synced'] ?? 0).toString()) ?? 0;
+        if (_isHpDevice) {
+          try {
+            final cacheRes = await http
+                .get(
+                  Uri.parse(
+                    '$baseUrl/api/videos?channel_id=${Uri.encodeComponent(cid)}&limit=5000&hide_filter=both',
+                  ),
+                )
+                .timeout(const Duration(seconds: 15));
+            if (cacheRes.statusCode == 200) {
+              final cacheData = jsonDecode(cacheRes.body);
+              final items = List<Map<String, dynamic>>.from(
+                cacheData['items'] ?? [],
+              );
+              if (items.isNotEmpty) {
+                final existingIdxById = <String, int>{};
+                for (var idx = 0; idx < _localVideos.length; idx++) {
+                  final id = (_localVideos[idx]['video_id'] ?? '').toString();
+                  if (id.isNotEmpty) existingIdxById[id] = idx;
+                }
+                for (final item in items) {
+                  final id = (item['video_id'] ?? '').toString();
+                  if (id.isEmpty) continue;
+                  final idx = existingIdxById[id];
+                  if (idx != null) {
+                    _mergeUsageCounts(item, _localVideos[idx]);
+                    _localVideos[idx] = item;
+                  } else {
+                    existingIdxById[id] = _localVideos.length;
+                    _localVideos.add(item);
+                  }
+                }
+                await _saveStandaloneData(dirtyVideos: items);
+              }
+            }
+          } catch (_) {}
+        }
       }
       if (mounted) {
         setState(() => _reloadingChannelProgress[cid] = 100);
@@ -5447,6 +5484,11 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
 
       final payload = {
         'device': _deviceType,
+        'known_video_ids': [
+          for (final v in _localVideos)
+            if ((v['video_id'] ?? '').toString().isNotEmpty)
+              v['video_id'].toString(),
+        ],
         'videos': [
           for (final v in (_localVideos.isNotEmpty ? _localVideos : videos))
             if ((int.tryParse((v['views_hp'] ?? 0).toString()) ?? 0) > 0 ||
@@ -5513,6 +5555,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         final data = jsonDecode(syncResp.body);
         final remoteVids = (data['videos'] as List?) ?? [];
         final remoteChs = (data['channels'] as List?) ?? [];
+        final missingVids = (data['missing_videos'] as List?) ?? [];
+        final dirtyVideos = <Map<String, dynamic>>[];
 
         final remoteVidMap = {
           for (final v in remoteVids) (v['video_id'] ?? '').toString(): v,
@@ -5529,9 +5573,12 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                 int.tryParse((v['views_laptop'] ?? 0).toString()) ?? 0;
             final nextHp = curHp > rHp ? curHp : rHp;
             final nextLap = curLap > rLap ? curLap : rLap;
-            v['views_hp'] = nextHp;
-            v['views_laptop'] = nextLap;
-            v['views_total'] = nextHp + nextLap;
+            if (nextHp != curHp || nextLap != curLap) {
+              v['views_hp'] = nextHp;
+              v['views_laptop'] = nextLap;
+              v['views_total'] = nextHp + nextLap;
+              dirtyVideos.add(v);
+            }
           }
         }
 
@@ -5591,13 +5638,46 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         _sortChannelsByWatchedDesc(_localChannels);
         _sortChannelsByWatchedDesc(channels);
 
+        var addedMissingCount = 0;
+        if (missingVids.isNotEmpty) {
+          final existingVidIds = <String>{
+            for (final v in _localVideos)
+              if ((v['video_id'] ?? '').toString().isNotEmpty)
+                v['video_id'].toString(),
+          };
+          final unfollowedCids = <String>{
+            ..._localUnsubscribedIds,
+            for (final c in _localChannels)
+              if ((c['status'] ?? 'subscribed') == 'unfollowed')
+                (c['channel_id'] ?? '').toString(),
+          };
+          for (final rawMv in missingVids) {
+            if (rawMv is! Map) continue;
+            final mv = Map<String, dynamic>.from(rawMv);
+            final vid = (mv['video_id'] ?? '').toString();
+            final cid = (mv['channel_id'] ?? '').toString();
+            if (vid.isEmpty ||
+                existingVidIds.contains(vid) ||
+                unfollowedCids.contains(cid)) {
+              continue;
+            }
+            existingVidIds.add(vid);
+            _localVideos.add(mv);
+            dirtyVideos.add(mv);
+            addedMissingCount++;
+          }
+        }
+
         if (!mounted) return;
         setState(() => usbSyncProgress = 90);
 
         await _fetchVideos(silent: true);
         // USB sync updates the in-memory cache. Persist it before reporting
         // success, otherwise the next cold start restores stale creator counts.
-        await _saveStandaloneData();
+        await _saveStandaloneData(
+          dirtyChannels: _localChannels,
+          dirtyVideos: dirtyVideos,
+        );
 
         if (!mounted) return;
         setState(() {
@@ -5611,11 +5691,14 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           if (mounted) setState(() => usbSyncReadyGreen = false);
         });
 
+        final extraMissingMsg = addedMissingCount > 0
+            ? ', +$addedMissingCount video baru dari Laptop'
+            : '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFF1B5E20),
             content: Text(
-              '⚡ Sync USB 100% Selesai! Data HP & Laptop terhubung (${remoteVids.length} video, ${remoteChs.length} channel).',
+              '⚡ Sync USB 100% Selesai! Data HP & Laptop terhubung (${remoteVids.length} video$extraMissingMsg, ${remoteChs.length} channel).',
             ),
           ),
         );
@@ -10186,15 +10269,45 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             SliverToBoxAdapter(child: _buildCreatorSection()),
             SliverToBoxAdapter(child: _buildMainLiveSection()),
             SliverToBoxAdapter(child: _buildLiveSearchCreatorsSection()),
-            const SliverFillRemaining(
+            SliverFillRemaining(
               hasScrollBody: false,
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 32,
+                  horizontal: 16,
+                ),
                 child: Center(
-                  child: Text(
-                    'Tidak ada video pada filter waktu / pencarian ini.',
-                    style: TextStyle(color: Colors.white60, fontSize: 15),
-                  ),
+                  child: (selectedChannelId.isNotEmpty &&
+                          _isChannelHidden(selectedChannelId) &&
+                          hideFilter == 'unhide')
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'Channel ini sedang di-Hide ([H]). Ubah filter ke "Hide" atau "Both" untuk melihat videonya.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: () {
+                                setState(() {
+                                  hideFilter = 'both';
+                                  currentPage = 1;
+                                });
+                                _fetchVideos();
+                              },
+                              child: const Text('Tampilkan (Both)'),
+                            ),
+                          ],
+                        )
+                      : const Text(
+                          'Tidak ada video pada filter waktu / pencarian ini.',
+                          style: TextStyle(color: Colors.white60, fontSize: 15),
+                        ),
                 ),
               ),
             ),

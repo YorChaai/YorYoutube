@@ -239,6 +239,7 @@ class DeviceSyncPayload(BaseModel):
     device: str = "hp"
     videos: list[dict] = []
     channels: list[dict] = []
+    known_video_ids: list[str] | None = None
 
 
 @app.get("/api/state")

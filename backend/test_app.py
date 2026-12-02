@@ -1465,6 +1465,71 @@ def test_live_channel_search_returns_unfollowed_channels_without_caching(isolate
     assert "UC_mr_bean_new" not in stored_ids
 
 
+def test_sync_exchange_returns_missing_videos_for_known_video_ids(isolated_client):
+    db.upsert_channel("UC_sync_sub", "Subscribed Creator", "@sub", "", "UU_sync_sub", source="manual")
+    db.upsert_channel("UC_sync_unfol", "Unfollowed Creator", "@unfol", "", "UU_sync_unfol", source="manual")
+    db.upsert_videos(
+        [
+            {
+                "video_id": "vid_known",
+                "channel_id": "UC_sync_sub",
+                "channel_title": "Subscribed Creator",
+                "channel_thumbnail": "",
+                "title": "Known Video",
+                "thumbnail_url": "",
+                "published_at": "2026-12-01T10:00:00Z",
+                "view_count": 100,
+                "like_count": 10,
+                "duration": "10:00",
+                "is_demo": 0,
+            },
+            {
+                "video_id": "vid_missing",
+                "channel_id": "UC_sync_sub",
+                "channel_title": "Subscribed Creator",
+                "channel_thumbnail": "",
+                "title": "Missing Video",
+                "thumbnail_url": "",
+                "published_at": "2026-12-02T10:00:00Z",
+                "view_count": 200,
+                "like_count": 20,
+                "duration": "12:00",
+                "is_demo": 0,
+            },
+            {
+                "video_id": "vid_unfollowed",
+                "channel_id": "UC_sync_unfol",
+                "channel_title": "Unfollowed Creator",
+                "channel_thumbnail": "",
+                "title": "Unfollowed Video",
+                "thumbnail_url": "",
+                "published_at": "2026-12-02T11:00:00Z",
+                "view_count": 50,
+                "like_count": 5,
+                "duration": "05:00",
+                "is_demo": 0,
+            },
+        ]
+    )
+    with db.get_conn() as conn:
+        conn.execute("UPDATE channels SET status = 'unfollowed' WHERE channel_id = 'UC_sync_unfol'")
+
+    resp = isolated_client.post(
+        "/api/sync/exchange",
+        json={
+            "device": "hp",
+            "known_video_ids": ["vid_known"],
+            "videos": [],
+            "channels": [],
+        },
+    )
+    assert resp.status_code == 200
+    missing = resp.json()["missing_videos"]
+    missing_ids = [v["video_id"] for v in missing]
+    assert missing_ids == ["vid_missing"]
+
+
+
 
 
 
