@@ -178,6 +178,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   final Set<String> _localUnsubscribedIds = {};
   final Set<String> _reloadingChannelIds = {};
   final Map<String, int> _reloadingChannelProgress = {};
+  Future<void> _standaloneSaveQueue = Future.value();
 
   // Database lokal mandiri di dalam aplikasi (untuk jalan sendiri di HP tanpa Python backend)
   final List<Map<String, dynamic>> _localChannels = [];
@@ -787,51 +788,102 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     },
   );
 
-  Future<void> _saveStandaloneData() async {
-    if (!_isHpDevice) return;
-    final channelsSnapshot = List<Map<String, dynamic>>.from(_localChannels);
-    final videosSnapshot = List<Map<String, dynamic>>.from(_localVideos);
-    try {
-      final db = await _openStandaloneDatabase();
-      await db.transaction((txn) async {
-        await txn.delete('channels');
-        await txn.delete('videos');
-        final channelBatch = txn.batch();
-        for (final channel in channelsSnapshot) {
-          final cid = (channel['channel_id'] ?? '').toString();
-          if (cid.isEmpty) continue;
-          channelBatch.insert('channels', {
-            'id': cid,
-            'data': jsonEncode(channel),
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        await channelBatch.commit(noResult: true);
-        final videoBatch = txn.batch();
-        for (final video in videosSnapshot) {
-          final vid = (video['video_id'] ?? '').toString();
-          if (vid.isEmpty) continue;
-          videoBatch.insert('videos', {
-            'id': vid,
-            'data': jsonEncode(video),
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        await videoBatch.commit(noResult: true);
-        if (localApiKey.isNotEmpty) {
-          await txn.insert('settings', {
-            'key': 'api_key',
-            'value': localApiKey,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        if (localMyChannelId.isNotEmpty) {
-          await txn.insert('settings', {
-            'key': 'my_channel_id',
-            'value': localMyChannelId,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-      });
-    } catch (_) {
-      // Keep the current session usable if device storage is temporarily unavailable.
-    }
+  Future<void> _saveStandaloneData({
+    List<Map<String, dynamic>>? dirtyChannels,
+    List<Map<String, dynamic>>? dirtyVideos,
+    List<String>? deleteVideoIds,
+    bool replaceAll = true,
+  }) {
+    if (!_isHpDevice) return Future.value();
+    final isIncremental =
+        dirtyChannels != null || dirtyVideos != null || deleteVideoIds != null;
+    final channelsSnapshot = List<Map<String, dynamic>>.from(
+      dirtyChannels ?? (isIncremental ? const [] : _localChannels),
+    );
+    final videosSnapshot = List<Map<String, dynamic>>.from(
+      dirtyVideos ?? (isIncremental ? const [] : _localVideos),
+    );
+    final deleteSnapshot = List<String>.from(deleteVideoIds ?? const []);
+
+    final nextOp = _standaloneSaveQueue.then((_) async {
+      try {
+        final db = await _openStandaloneDatabase();
+        const chunkSize = 250;
+        await db.transaction((txn) async {
+          if (!isIncremental && replaceAll) {
+            await txn.delete('channels');
+            await txn.delete('videos');
+          }
+          for (var i = 0; i < deleteSnapshot.length; i += chunkSize) {
+            final slice = deleteSnapshot.sublist(
+              i,
+              (i + chunkSize > deleteSnapshot.length)
+                  ? deleteSnapshot.length
+                  : i + chunkSize,
+            );
+            final batch = txn.batch();
+            for (final vid in slice) {
+              if (vid.isNotEmpty) {
+                batch.delete('videos', where: 'id = ?', whereArgs: [vid]);
+              }
+            }
+            await batch.commit(noResult: true);
+          }
+          for (var i = 0; i < channelsSnapshot.length; i += chunkSize) {
+            final slice = channelsSnapshot.sublist(
+              i,
+              (i + chunkSize > channelsSnapshot.length)
+                  ? channelsSnapshot.length
+                  : i + chunkSize,
+            );
+            final channelBatch = txn.batch();
+            for (final channel in slice) {
+              final cid = (channel['channel_id'] ?? '').toString();
+              if (cid.isEmpty) continue;
+              channelBatch.insert('channels', {
+                'id': cid,
+                'data': jsonEncode(channel),
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+            await channelBatch.commit(noResult: true);
+          }
+          for (var i = 0; i < videosSnapshot.length; i += chunkSize) {
+            final slice = videosSnapshot.sublist(
+              i,
+              (i + chunkSize > videosSnapshot.length)
+                  ? videosSnapshot.length
+                  : i + chunkSize,
+            );
+            final videoBatch = txn.batch();
+            for (final video in slice) {
+              final vid = (video['video_id'] ?? '').toString();
+              if (vid.isEmpty) continue;
+              videoBatch.insert('videos', {
+                'id': vid,
+                'data': jsonEncode(video),
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+            await videoBatch.commit(noResult: true);
+          }
+          if (localApiKey.isNotEmpty) {
+            await txn.insert('settings', {
+              'key': 'api_key',
+              'value': localApiKey,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+          if (localMyChannelId.isNotEmpty) {
+            await txn.insert('settings', {
+              'key': 'my_channel_id',
+              'value': localMyChannelId,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
+        });
+      } catch (e) {
+        debugPrint('Standalone save failed: $e');
+      }
+    });
+    _standaloneSaveQueue = nextOp.catchError((_) {});
+    return nextOp;
   }
 
   static const List<String> _idShortMonths = [
@@ -1585,7 +1637,6 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           return selectedChannelId.isEmpty || cid == selectedChannelId;
         }).toList();
         final insertedVids = await _standaloneFastRefreshChannels(targetChs);
-        await _saveStandaloneData();
         unawaited(_maybeAutoPurgeStandaloneShorts());
         final newVids = insertedVids > 0
             ? insertedVids
@@ -2269,6 +2320,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     final client = http.Client();
     final fallbackVidIds = <String>{};
     final uulvVidIds = <String>{};
+    final touchedVideos = <Map<String, dynamic>>[];
+    final deletedShortIds = <String>[];
     var newlyInsertedCount = 0;
     try {
       var nextIdx = 0;
@@ -2591,9 +2644,12 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               final kind = probeResults[vid] ?? 'unknown';
               final failClosedSource =
                   fallbackVidIds.contains(vid) || uulvVidIds.contains(vid);
-              if (kind == 'short' ||
-                  (kind == 'unknown' && failClosedSource)) {
+              if (kind == 'short') {
                 _localVideos.removeWhere((old) => old['video_id'] == vid);
+                deletedShortIds.add(vid);
+                continue;
+              }
+              if (kind == 'unknown' && failClosedSource) {
                 continue;
               }
               fmtChecked = (kind == 'regular') ? 1 : 0;
@@ -2628,12 +2684,13 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               if (fmtChecked == 1) {
                 _localVideos[existingIdx]['format_checked'] = 1;
               }
+              touchedVideos.add(_localVideos[existingIdx]);
               continue;
             }
             if (existingVidIds.contains(vid)) continue;
             existingVidIds.add(vid);
             newlyInsertedCount++;
-            _localVideos.insert(0, {
+            final insertedRow = <String, dynamic>{
               'video_id': vid,
               'channel_id': cid,
               'channel_title':
@@ -2656,7 +2713,9 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               'is_demo': 0,
               'is_live': isLiveVal,
               'format_checked': fmtChecked,
-            });
+            };
+            _localVideos.insert(0, insertedRow);
+            touchedVideos.add(insertedRow);
           }
         }
       }
@@ -2676,9 +2735,15 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
               checkedIds.contains(vid) &&
               !stillLiveIds.contains(vid)) {
             v['is_live'] = 0;
+            touchedVideos.add(v);
           }
         }
       }
+      await _saveStandaloneData(
+        dirtyChannels: _localChannels,
+        dirtyVideos: touchedVideos,
+        deleteVideoIds: deletedShortIds,
+      );
     } finally {
       client.close();
     }
@@ -2925,6 +2990,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
 
     onProgress?.call(videoIds.isEmpty ? 95 : 55);
     var savedCount = 0;
+    final touchedVideos = <Map<String, dynamic>>[];
+    final deletedShortIds = <String>[];
     for (var i = 0; i < videoIds.length; i += 50) {
       final chunk = videoIds.sublist(
         i,
@@ -2955,6 +3022,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             final kind = await _probeYoutubeShortKind(probeClient, vid);
             if (kind == 'short') {
               _localVideos.removeWhere((old) => old['video_id'] == vid);
+              deletedShortIds.add(vid);
               continue;
             }
             if (kind == 'unknown' && usingFallbackUploads) {
@@ -3001,6 +3069,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
           } else {
             _localVideos.add(nextVideo);
           }
+          touchedVideos.add(nextVideo);
           savedCount++;
         }
       } finally {
@@ -3011,7 +3080,11 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         onProgress?.call((55 + (doneRatio * 40)).round().clamp(55, 95));
       }
     }
-    await _saveStandaloneData();
+    await _saveStandaloneData(
+      dirtyChannels: _localChannels,
+      dirtyVideos: touchedVideos,
+      deleteVideoIds: deletedShortIds,
+    );
     onProgress?.call(100);
     return savedCount;
   }
@@ -3047,7 +3120,6 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             }
           },
         );
-        await _saveStandaloneData();
       } else {
         pollTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
           if (!mounted || !_reloadingChannelIds.contains(cid)) return;

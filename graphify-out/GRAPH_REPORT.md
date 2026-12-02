@@ -1,17 +1,17 @@
-# Graph Report - youtube  (2026-12-01)
+# Graph Report - youtube  (2026-12-02)
 
 ## Corpus Check
-- 30 files · ~135,630 words
+- 30 files · ~135,860 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: .xml 7, (none) 6, .bat 6)
 
 ## Summary
-- 817 nodes · 1216 edges · 55 communities (28 shown, 27 thin omitted)
+- 819 nodes · 1218 edges · 55 communities (28 shown, 27 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 26 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `afb6cdc6`
+- Built from commit: `3c30a56c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -96,7 +96,7 @@
 
 ### Community 0 - "Flutter App UI Core"
 Cohesion: 0.01
-Nodes (284): accentColor, activeBgColor, _activeDayFocusListener, _activeDurationThumb, apiKeyPreview, _applyLocalFilterAndPagination, _applyPeriodChoice, _applySyncDataString (+276 more)
+Nodes (285): accentColor, activeBgColor, _activeDayFocusListener, _activeDurationThumb, apiKeyPreview, _applyLocalFilterAndPagination, _applyPeriodChoice, _applySyncDataString (+277 more)
 
 ### Community 2 - "SQLite DB & Sync Logic"
 Cohesion: 0.04
@@ -207,8 +207,8 @@ Cohesion: 0.50
 Nodes (5): increment_channel_watched(), record_watch(), watch_channel(), watch_video(), WatchPayload
 
 ## Knowledge Gaps
-- **322 isolated node(s):** `s`, `inTrim`, `exTrim`, `inDt`, `exDt` (+317 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 561 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **323 isolated node(s):** `s`, `inTrim`, `exTrim`, `inDt`, `exDt` (+318 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 563 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **27 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
@@ -217,9 +217,9 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `upsert_channel()` connect `get_conn` to `test_sync_channel_videos_custom_range_cap_100_and_preserves_old`, `test_live_streaming_detection_and_refresh_cleanup`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `search_and_cache_subscribed_videos`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `test_purge_existing_shorts_endpoint_preserves_regular_short_videos`, `list_channels`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_search_and_cache_marks_failed_short_probe_unchecked`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
   _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **What connects `s`, `inTrim`, `exTrim` to the rest of the system?**
-  _322 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _323 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Flutter App UI Core` be split into smaller, more focused modules?**
-  _Cohesion score 0.006369426751592357 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.006329113924050633 - nodes in this community are weakly interconnected._
 - **Why does `list_channels()` connect `list_channels` to `get_conn`, `test_live_streaming_detection_and_refresh_cleanup`, `test_live_uulv_xml_parses_real_updated_tag_and_zero_duration_transition`, `search_and_cache_subscribed_videos`, `db.py`, `test_live_channel_search_returns_unfollowed_channels_without_caching`, `_run_background_refresh`, `reload_single_channel`, `test_refresh_falls_back_to_web_tabs_when_rss_returns_404`, `test_shorts_excluded_by_format_and_under_60s_regular_kept`, `test_fallback_refresh_fails_closed_when_short_probe_errors`?**
   _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `SQLite DB & Sync Logic` be split into smaller, more focused modules?**
