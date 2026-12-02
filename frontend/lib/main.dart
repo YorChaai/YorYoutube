@@ -2584,6 +2584,9 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         );
       }
       var nextSliceIdx = 0;
+      Object? firstNetworkErr;
+      var failedSlices = 0;
+      var succeededSlices = 0;
       Future<void> detailWorker() async {
         while (true) {
           if (nextSliceIdx >= detailSlices.length) return;
@@ -2594,17 +2597,25 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
             'key': localApiKey,
           });
           http.Response? vRes;
+          Object? sliceErr;
           for (var attempt = 0; attempt < 4; attempt++) {
             try {
               vRes = await client.get(vUri).timeout(const Duration(seconds: 15));
+              sliceErr = null;
               if (vRes.statusCode == 200 || attempt == 3) break;
             } catch (e) {
+              sliceErr = e;
               debugPrint('[_standaloneFastRefreshChannels] detailWorker attempt ${attempt + 1} error: $e');
-              if (attempt == 3) rethrow;
             }
-            await Future.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+            if (attempt < 3) {
+              await Future.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+            }
           }
-          if (vRes == null) continue;
+          if (vRes == null) {
+            firstNetworkErr ??= sliceErr;
+            failedSlices++;
+            continue;
+          }
           final vData = jsonDecode(vRes.body);
           if (vRes.statusCode != 200 || vData['error'] != null) {
             final msg =
@@ -2613,6 +2624,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                     .toString();
             throw Exception(msg);
           }
+          succeededSlices++;
           checkedIds.addAll(slice);
           final vItems = (vData['items'] as List?) ?? [];
           final toProbe = <String>[];
@@ -2765,6 +2777,9 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         dirtyVideos: touchedVideos,
         deleteVideoIds: deletedShortIds,
       );
+      if (succeededSlices == 0 && failedSlices > 0 && firstNetworkErr != null) {
+        throw firstNetworkErr!;
+      }
     } finally {
       client.close();
     }
