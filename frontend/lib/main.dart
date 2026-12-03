@@ -74,6 +74,18 @@ String _formatRefreshError(Object e) {
   return sanitized.length > 220 ? '${sanitized.substring(0, 220)}...' : sanitized;
 }
 
+final RegExp _youtubeVideoLinkRegex = RegExp(
+  r'(?:https?://)?(?:(?:www|m|music)\.)?(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|live/|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/\s]|$)',
+  caseSensitive: false,
+);
+
+String? extractYoutubeVideoId(String raw) {
+  final cleaned = raw.trim();
+  if (cleaned.isEmpty) return null;
+  final m = _youtubeVideoLinkRegex.firstMatch(cleaned);
+  return m?.group(1);
+}
+
 void main() {
   runApp(const PersonalYouTubeApp());
 }
@@ -1717,9 +1729,108 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
     await _fetchVideos();
   }
 
+  Future<void> _fetchStandaloneSingleVideoById(String vid, int seq) async {
+    if (mounted) setState(() => loading = true);
+    Map<String, dynamic>? existingLocal;
+    for (final lv in _localVideos) {
+      if ((lv['video_id'] ?? '').toString() == vid) {
+        existingLocal = lv;
+        break;
+      }
+    }
+    Map<String, dynamic>? liveItem;
+    if (localApiKey.trim().isNotEmpty) {
+      try {
+        final vUri = Uri.https('www.googleapis.com', '/youtube/v3/videos', {
+          'part': 'snippet,statistics,contentDetails',
+          'id': vid,
+          'key': localApiKey.trim(),
+        });
+        final vRes = await http.get(vUri).timeout(const Duration(seconds: 12));
+        if (!mounted || seq != _fetchVideosSeq) return;
+        if (vRes.statusCode == 200) {
+          final vItems = (jsonDecode(vRes.body)['items'] as List?) ?? [];
+          if (vItems.isNotEmpty) {
+            final v = vItems[0];
+            final snip = v['snippet'] ?? {};
+            final stats = v['statistics'] ?? {};
+            final cdet = v['contentDetails'] ?? {};
+            final cid = (snip['channelId'] ?? '').toString();
+            final durStr = _parseIsoDuration((cdet['duration'] ?? '').toString());
+            final durSec = _durationToSeconds(durStr);
+            final thumbs = snip['thumbnails'] ?? {};
+            final thumbUrl = ((thumbs['high'] ?? thumbs['medium'] ?? thumbs['default'])?['url'] ??
+                    'https://i.ytimg.com/vi/$vid/hqdefault.jpg')
+                .toString();
+            var chThumb = '';
+            for (final c in _localChannels) {
+              if ((c['channel_id'] ?? '').toString() == cid) {
+                chThumb = (c['thumbnail_url'] ?? '').toString();
+                break;
+              }
+            }
+            if (chThumb.isEmpty && cid.isNotEmpty) {
+              try {
+                final cUri = Uri.https('www.googleapis.com', '/youtube/v3/channels', {
+                  'part': 'snippet',
+                  'id': cid,
+                  'key': localApiKey.trim(),
+                });
+                final cRes = await http.get(cUri).timeout(const Duration(seconds: 8));
+                if (cRes.statusCode == 200) {
+                  final cItems = (jsonDecode(cRes.body)['items'] as List?) ?? [];
+                  if (cItems.isNotEmpty) {
+                    final ct = cItems[0]['snippet']?['thumbnails'] ?? {};
+                    chThumb = ((ct['default'] ?? ct['medium'] ?? ct['high'])?['url'] ?? '').toString();
+                  }
+                }
+              } catch (_) {}
+            }
+            liveItem = <String, dynamic>{
+              'video_id': vid,
+              'channel_id': cid,
+              'channel_title': (snip['channelTitle'] ?? 'YouTube').toString(),
+              'channel_thumbnail': chThumb,
+              'title': (snip['title'] ?? 'Untitled').toString(),
+              'thumbnail_url': thumbUrl,
+              'published_at': (snip['publishedAt'] ?? DateTime.now().toUtc().toIso8601String()).toString(),
+              'view_count': int.tryParse((stats['viewCount'] ?? '0').toString()) ?? 0,
+              'like_count': int.tryParse((stats['likeCount'] ?? '0').toString()) ?? 0,
+              'duration': durStr,
+              'duration_seconds': durSec,
+              'views_hp': existingLocal?['views_hp'] ?? 0,
+              'views_laptop': existingLocal?['views_laptop'] ?? 0,
+              'views_total': existingLocal?['views_total'] ?? 0,
+              'watched_count': _getCreatorWatchedCount(cid),
+              'is_demo': 0,
+              'is_live': (snip['liveBroadcastContent'] ?? '').toString() == 'live' ? 1 : 0,
+              'channel_is_hidden': 0,
+            };
+          }
+        }
+      } catch (_) {}
+    }
+    if (!mounted || seq != _fetchVideosSeq) return;
+    final resolved = liveItem ?? existingLocal;
+    setState(() {
+      isStandaloneMode = true;
+      videos = resolved != null ? [resolved] : [];
+      totalVideos = resolved != null ? 1 : 0;
+      totalPages = 1;
+      currentPage = 1;
+      loading = false;
+    });
+    _refreshFilterModal?.call();
+  }
+
   Future<void> _fetchVideos({bool silent = false}) async {
     final seq = ++_fetchVideosSeq;
+    final linkVid = extractYoutubeVideoId(searchQuery);
     if (isStandaloneMode) {
+      if (linkVid != null) {
+        await _fetchStandaloneSingleVideoById(linkVid, seq);
+        return;
+      }
       _applyLocalFilterAndPagination();
       return;
     }
@@ -6989,7 +7100,9 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       }
     });
     _fetchVideos();
-    if (selectedChannelId.isEmpty && nextQ.trim().isNotEmpty) {
+    if (selectedChannelId.isEmpty &&
+        nextQ.trim().isNotEmpty &&
+        extractYoutubeVideoId(nextQ) == null) {
       _searchLiveYouTubeChannels(nextQ);
     }
   }
@@ -10649,7 +10762,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                   ],
                 ),
               ),
-              // Titik 3 (⋮) di pojok kanan bawah kartu video: Unsubscribe, Lihat Channel, Transkrip, Unhide/Hide
+              // Titik 3 (⋮) di pojok kanan bawah kartu video: Unsubscribe/Subscribe, Lihat Channel, Transkrip, Unhide/Hide
               PopupMenuButton<String>(
                 icon: const Icon(
                   Icons.more_vert,
@@ -10661,11 +10774,66 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                 onSelected: (value) {
                   if (value == 'open_channel' && channelId.isNotEmpty) {
                     _selectChannelTab(channelId);
+                  } else if (value == 'subscribe_channel' &&
+                      channelId.isNotEmpty) {
+                    _subscribeFromLiveSearch({
+                      'channel_id': channelId,
+                      'title': channelTitle,
+                      'thumbnail_url': v['channel_thumbnail'] ?? '',
+                    });
                   } else if (value == 'transcript') {
                     _showTranscriptPromptDialog(v);
                   }
                 },
-                itemBuilder: (popupCtx) => [
+                itemBuilder: (popupCtx) {
+                  final isChannelSubscribed = channels.any(
+                    (c) =>
+                        (c['channel_id'] ?? '').toString() == channelId &&
+                        (c['status'] ?? 'subscribed') != 'unfollowed',
+                  );
+                  if (!isChannelSubscribed && channelId.isNotEmpty) {
+                    return [
+                      PopupMenuItem<String>(
+                        value: 'subscribe_channel',
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.person_add_alt_1,
+                              color: Color(0xFFFF4E4E),
+                              size: 18,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Subscribe "$channelTitle"',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'transcript',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.subtitles_outlined,
+                              color: Colors.white70,
+                              size: 18,
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Transkrip',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ];
+                  }
+                  return [
                   PopupMenuItem<String>(
                     enabled:
                         false, // Agar klik biasa tidak langsung menutup menu; harus ditahan 1 detik
@@ -10755,7 +10923,8 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
                       },
                     ),
                   ),
-                ],
+                ];
+                },
               ),
             ],
           ),

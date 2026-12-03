@@ -1529,6 +1529,89 @@ def test_sync_exchange_returns_missing_videos_for_known_video_ids(isolated_clien
     assert missing_ids == ["vid_missing"]
 
 
+def test_get_videos_with_youtube_link_fetches_live_without_caching(isolated_client, monkeypatch):
+    import youtube_sync
+
+    db.set_setting("api_key", "dummy_key")
+    called_urls = []
+
+    class _Resp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None, headers=None):
+            called_urls.append((url, params))
+            if url.endswith("/videos"):
+                assert params["id"] == "nBIUjqeN0wM"
+                return _Resp(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "nBIUjqeN0wM",
+                                "snippet": {
+                                    "channelId": "UC_unsub_creator",
+                                    "channelTitle": "Outside Creator",
+                                    "title": "Video Luar Subscribe",
+                                    "publishedAt": "2026-12-03T10:00:00Z",
+                                    "thumbnails": {"high": {"url": "https://i.ytimg.com/vi/nBIUjqeN0wM/hqdefault.jpg"}},
+                                    "liveBroadcastContent": "none",
+                                },
+                                "statistics": {"viewCount": "1234", "likeCount": "56"},
+                                "contentDetails": {"duration": "PT30M58S"},
+                            }
+                        ]
+                    },
+                )
+            if url.endswith("/channels"):
+                return _Resp(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "id": "UC_unsub_creator",
+                                "snippet": {"thumbnails": {"default": {"url": "https://yt.ggpht.com/avatar.jpg"}}},
+                            }
+                        ]
+                    },
+                )
+            return _Resp(404, {})
+
+    monkeypatch.setattr(youtube_sync.httpx, "Client", _FakeClient)
+    resp = isolated_client.get(
+        "/api/videos",
+        params={"q": "https://www.youtube.com/watch?v=nBIUjqeN0wM"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 1
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["video_id"] == "nBIUjqeN0wM"
+    assert item["channel_id"] == "UC_unsub_creator"
+    assert item["duration"] == "30:58"
+    assert item["is_subscribed"] is False
+    # Pastikan channel/video luar tidak otomatis masuk ke DB sebelum user klik Subscribe
+    stored_cids = {c["channel_id"] for c in db.list_channels(hide_filter="both")}
+    assert "UC_unsub_creator" not in stored_cids
+    assert youtube_sync.extract_youtube_video_id("WordPress") is None
+
+
+
 
 
 

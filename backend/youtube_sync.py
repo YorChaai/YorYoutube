@@ -1416,4 +1416,90 @@ def purge_existing_shorts(
     }
 
 
+_YOUTUBE_VIDEO_LINK_RE = re.compile(
+    r"(?:https?://)?(?:(?:www|m|music)\.)?(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|live/|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/\s]|$)",
+    re.IGNORECASE,
+)
+
+
+def extract_youtube_video_id(text: str) -> str | None:
+    """Ekstrak 11-karakter video ID jika input adalah link video YouTube."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    m = _YOUTUBE_VIDEO_LINK_RE.search(cleaned)
+    return m.group(1) if m else None
+
+
+def fetch_single_video_live(
+    video_id: str,
+    api_key: str = "",
+    oauth_token: str = "",
+) -> dict | None:
+    """Ambil detail 1 video secara real-time dari YouTube API tanpa menyimpan channel/video yang belum di-subscribe."""
+    vid = (video_id or "").strip()
+    if not vid or (not api_key and not oauth_token):
+        return None
+    params, headers = _auth_params_headers(api_key, oauth_token)
+    params.update({"part": "snippet,statistics,contentDetails", "id": vid})
+    with httpx.Client(timeout=12.0) as client:
+        res = client.get("https://www.googleapis.com/youtube/v3/videos", params=params, headers=headers)
+        if res.status_code != 200:
+            return None
+        items = _safe_json(res).get("items", []) or []
+        if not items:
+            return None
+        v_item = items[0]
+        snip = v_item.get("snippet", {}) or {}
+        stats = v_item.get("statistics", {}) or {}
+        cdet = v_item.get("contentDetails", {}) or {}
+        cid = str(snip.get("channelId") or "").strip()
+        ch_title = str(snip.get("channelTitle") or "YouTube").strip()
+        ch_thumb = ""
+        if cid:
+            c_params, c_headers = _auth_params_headers(api_key, oauth_token)
+            c_params.update({"part": "snippet", "id": cid})
+            try:
+                c_res = client.get("https://www.googleapis.com/youtube/v3/channels", params=c_params, headers=c_headers)
+                if c_res.status_code == 200:
+                    c_items = _safe_json(c_res).get("items", []) or []
+                    if c_items:
+                        c_thumbs = (c_items[0].get("snippet", {}) or {}).get("thumbnails", {}) or {}
+                        ch_thumb = str(
+                            (c_thumbs.get("default") or c_thumbs.get("medium") or c_thumbs.get("high") or {}).get("url") or ""
+                        )
+            except Exception:
+                pass
+
+    dur_str = parse_iso_duration(cdet.get("duration", ""))
+    dur_sec = db.duration_to_seconds(dur_str)
+    thumbs = snip.get("thumbnails", {}) or {}
+    thumb_url = (
+        (thumbs.get("high") or thumbs.get("medium") or thumbs.get("default") or {}).get("url")
+        or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    )
+    is_live_val = 1 if snip.get("liveBroadcastContent") == "live" else 0
+    return {
+        "video_id": vid,
+        "channel_id": cid,
+        "channel_title": ch_title,
+        "channel_thumbnail": ch_thumb,
+        "title": str(snip.get("title") or "Untitled"),
+        "thumbnail_url": str(thumb_url),
+        "published_at": str(snip.get("publishedAt") or datetime.now(timezone.utc).isoformat()),
+        "view_count": int(stats.get("viewCount", 0) or 0),
+        "like_count": int(stats.get("likeCount", 0) or 0),
+        "duration": dur_str,
+        "duration_seconds": dur_sec,
+        "views_hp": 0,
+        "views_laptop": 0,
+        "views_total": 0,
+        "watched_count": 0,
+        "is_demo": 0,
+        "is_live": is_live_val,
+        "channel_is_hidden": 0,
+    }
+
+
+
 

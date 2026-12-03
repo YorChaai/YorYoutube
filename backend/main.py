@@ -350,6 +350,76 @@ def get_videos(
         SESSION_UI_STATE["min_minutes"] = min_minutes
         SESSION_UI_STATE["max_minutes"] = max_minutes
 
+    link_vid = youtube_sync.extract_youtube_video_id(q)
+    if link_vid:
+        api_key = db.get_setting("api_key", "")
+        oauth_token = db.get_setting("oauth_token", "")
+        live_item = youtube_sync.fetch_single_video_live(
+            link_vid,
+            api_key=api_key,
+            oauth_token=oauth_token,
+        )
+        with db.get_conn() as conn:
+            local_row = conn.execute(
+                """
+                SELECT v.*, COALESCE(c.is_hidden, 0) AS channel_is_hidden,
+                       COALESCE(c.status, 'subscribed') AS channel_status,
+                       COALESCE(c.thumbnail_url, v.channel_thumbnail) AS merged_ch_thumb
+                FROM videos v
+                LEFT JOIN channels c ON v.channel_id = c.channel_id
+                WHERE v.video_id = ?
+                """,
+                (link_vid,),
+            ).fetchone()
+            ch_row = None
+            if live_item and live_item.get("channel_id"):
+                ch_row = conn.execute(
+                    "SELECT status, is_hidden, watched_count, thumbnail_url FROM channels WHERE channel_id = ?",
+                    (live_item["channel_id"],),
+                ).fetchone()
+        if live_item:
+            if local_row:
+                live_item["views_hp"] = local_row["views_hp"] or 0
+                live_item["views_laptop"] = local_row["views_laptop"] or 0
+                live_item["views_total"] = local_row["views_total"] or 0
+                if not live_item.get("channel_thumbnail"):
+                    live_item["channel_thumbnail"] = local_row["merged_ch_thumb"] or ""
+            if ch_row:
+                live_item["watched_count"] = ch_row["watched_count"] or 0
+                live_item["channel_is_hidden"] = ch_row["is_hidden"] or 0
+                live_item["is_subscribed"] = (ch_row["status"] or "subscribed") != "unfollowed"
+                if not live_item.get("channel_thumbnail"):
+                    live_item["channel_thumbnail"] = ch_row["thumbnail_url"] or ""
+            else:
+                live_item["is_subscribed"] = False
+            return {
+                "items": [live_item],
+                "total": 1,
+                "page": 1,
+                "total_pages": 1,
+                "limit": limit,
+                "live_streams": [],
+            }
+        if local_row:
+            item_dict = dict(local_row)
+            item_dict["is_subscribed"] = item_dict.get("channel_status", "subscribed") != "unfollowed"
+            return {
+                "items": [item_dict],
+                "total": 1,
+                "page": 1,
+                "total_pages": 1,
+                "limit": limit,
+                "live_streams": [],
+            }
+        return {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "total_pages": 1,
+            "limit": limit,
+            "live_streams": [],
+        }
+
     res = db.query_videos(
         sort_by=sort_by,
         period=period,
