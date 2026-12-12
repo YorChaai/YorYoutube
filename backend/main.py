@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import csv
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,41 @@ from pydantic import BaseModel
 
 import db
 import youtube_sync
+
+
+class _QuietPollingAccessFilter(logging.Filter):
+    """Sembunyikan log akses berulang (polling status/state/aset statis) agar terminal bersih.
+
+    Log penting (POST, error 4xx/5xx, endpoint aksi) tetap ditampilkan.
+    """
+
+    _NOISY_PATHS = (
+        "/api/refresh-youtube/status",
+        "/api/state",
+        "/api/settings",
+        "/api/short-purge/status",
+        "/reload-status",
+        "/manifest.json",
+        "/icons/",
+        "/web_v/",
+        "/flutter_bootstrap.js",
+        "/main.dart.js",
+        "/favicon",
+    )
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        if '" 200 ' not in msg and '" 304 ' not in msg:
+            return True
+        if '"GET ' not in msg:
+            return True
+        return not any(p in msg for p in self._NOISY_PATHS)
+
+
+logging.getLogger("uvicorn.access").addFilter(_QuietPollingAccessFilter())
 
 
 SHORT_PURGE_STATE: dict = {
