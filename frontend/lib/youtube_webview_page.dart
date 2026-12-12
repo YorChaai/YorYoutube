@@ -22,6 +22,14 @@ const String _kYoutubeAdBlockJs = r'''
   if (window.__yorAdBlockerInstalled) return;
   window.__yorAdBlockerInstalled = true;
 
+  try {
+    localStorage.setItem('yt-player-quality', JSON.stringify({
+      data: JSON.stringify({ quality: 1080, previousQuality: 1080 }),
+      expiration: Date.now() + 31536000000,
+      creation: Date.now()
+    }));
+  } catch (_) {}
+
   var styleId = 'yor-adblock-style';
   if (!document.getElementById(styleId)) {
     var st = document.createElement('style');
@@ -44,6 +52,38 @@ const String _kYoutubeAdBlockJs = r'''
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(st);
+  }
+
+  function applyPreferred1080p(player) {
+    try {
+      if (!player) return;
+      var vid = '';
+      if (typeof player.getVideoData === 'function') {
+        var vd = player.getVideoData();
+        if (vd && vd.video_id) vid = vd.video_id;
+      }
+      var curKey = vid || location.href;
+      if (window.__yorLastQualityKey === curKey) return;
+      if (typeof player.getAvailableQualityLevels !== 'function') return;
+      var levels = player.getAvailableQualityLevels();
+      if (!levels || !levels.length) return;
+      var order = ['hd1080', 'hd720', 'large', 'medium'];
+      var target = null;
+      for (var i = 0; i < order.length; i++) {
+        if (levels.indexOf(order[i]) !== -1) {
+          target = order[i];
+          break;
+        }
+      }
+      if (!target) return;
+      if (typeof player.setPlaybackQualityRange === 'function') {
+        player.setPlaybackQualityRange(target, target);
+      }
+      if (typeof player.setPlaybackQuality === 'function') {
+        player.setPlaybackQuality(target);
+      }
+      window.__yorLastQualityKey = curKey;
+    } catch (_) {}
   }
 
   function cleanAds() {
@@ -78,6 +118,8 @@ const String _kYoutubeAdBlockJs = r'''
             video.playbackRate = 16;
           }
         }
+      } else if (player) {
+        applyPreferred1080p(player);
       }
     } catch (_) {}
   }
