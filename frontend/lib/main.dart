@@ -194,9 +194,73 @@ class MobileHubScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _confirmExitHub(BuildContext context) async {
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF212121),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFF333333)),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 14, 10, 6),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Keluar Aplikasi?',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Tutup',
+              icon: const Icon(Icons.close, color: Colors.white70, size: 22),
+              onPressed: () => Navigator.of(ctx).pop(false),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Apakah Anda yakin ingin keluar dari aplikasi YouTube Hub?',
+          style: TextStyle(fontSize: 13.5, color: Colors.white70, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Tetap di Sini',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF0033),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (shouldExit == true) {
+      await SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _confirmExitHub(context);
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF0F0F0F),
       body: SafeArea(
         child: Center(
@@ -296,6 +360,7 @@ class MobileHubScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -7187,7 +7252,75 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       _selectChannelTab('', restoreHomeSearch: true);
       return;
     }
+    if (Navigator.of(context).canPop()) {
+      await _showReturnToHubConfirmDialog();
+      return;
+    }
     await _showExitConfirmDialog();
+  }
+
+  Future<void> _showReturnToHubConfirmDialog() async {
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
+    try {
+      final shouldReturn = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF212121),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFF333333)),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 14, 10, 6),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Kembali ke Home?',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Tutup',
+                icon: const Icon(Icons.close, color: Colors.white70, size: 22),
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Apakah Anda yakin ingin keluar dari YorFollower dan kembali ke Home?',
+            style: TextStyle(fontSize: 13.5, color: Colors.white70, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text(
+                'Tetap di Sini',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF0033),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Kembali ke Home'),
+            ),
+          ],
+        ),
+      );
+      if (shouldReturn == true && mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _exitDialogOpen = false;
+    }
   }
 
   Future<void> _showExitConfirmDialog() async {

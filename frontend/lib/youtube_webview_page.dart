@@ -158,6 +158,7 @@ class YoutubeWebViewPage extends StatefulWidget {
 class _YoutubeWebViewPageState extends State<YoutubeWebViewPage> {
   late final WebViewController _controller;
   int _progress = 0;
+  bool _confirmDialogOpen = false;
 
   @override
   void initState() {
@@ -204,8 +205,66 @@ class _YoutubeWebViewPageState extends State<YoutubeWebViewPage> {
       await _controller.goBack();
       return;
     }
-    if (mounted) {
-      Navigator.of(context).pop();
+    if (!mounted || _confirmDialogOpen) return;
+    _confirmDialogOpen = true;
+    try {
+      final shouldLeave = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF212121),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFF333333)),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 14, 10, 6),
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Kembali ke Home?',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Tutup',
+                icon: const Icon(Icons.close, color: Colors.white70, size: 22),
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Apakah Anda yakin ingin keluar dari halaman ini dan kembali ke Home?',
+            style: TextStyle(fontSize: 13.5, color: Colors.white70, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text(
+                'Tetap di Sini',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF0033),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Kembali ke Home'),
+            ),
+          ],
+        ),
+      );
+      if (shouldLeave == true && mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _confirmDialogOpen = false;
     }
   }
 
