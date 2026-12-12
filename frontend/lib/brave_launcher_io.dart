@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 
+bool get isFlutterTestEnv => Platform.environment.containsKey('FLUTTER_TEST');
+
 const MethodChannel _browserChannel = MethodChannel(
   'com.example.frontend/browser',
 );

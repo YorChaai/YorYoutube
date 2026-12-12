@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'brave_launcher_stub.dart'
     if (dart.library.io) 'brave_launcher_io.dart';
+import 'youtube_webview_page.dart';
 
 bool parseChannelHiddenFlag(dynamic raw) {
   if (raw == true || raw == 1) return true;
@@ -117,7 +118,184 @@ class PersonalYouTubeApp extends StatelessWidget {
           surface: Color(0xFF212121),
         ),
       ),
-      home: const YouTubeHomeScreen(),
+      home: (!kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS) &&
+              !isFlutterTestEnv)
+          ? const MobileHubScreen()
+          : const YouTubeHomeScreen(),
+    );
+  }
+}
+
+class MobileHubScreen extends StatelessWidget {
+  const MobileHubScreen({super.key});
+
+  Widget _buildHubCard({
+    required BuildContext context,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Color> gradientColors,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: gradientColors,
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            boxShadow: [
+              BoxShadow(
+                color: gradientColors.first.withValues(alpha: 0.25),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 36),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F0F0F),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF0033),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow, color: Colors.white, size: 22),
+                        SizedBox(width: 4),
+                        Text(
+                          'Yor',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'YOUTUBE HUB',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'PILIH APLIKASI',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  _buildHubCard(
+                    context: context,
+                    title: 'YorFollower',
+                    subtitle: 'Feed Subscription, Filter, Live & Transkrip',
+                    icon: Icons.subscriptions_rounded,
+                    gradientColors: const [
+                      Color(0xFF1565C0),
+                      Color(0xFF0D47A1),
+                    ],
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const YouTubeHomeScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  _buildHubCard(
+                    context: context,
+                    title: 'YouTube',
+                    subtitle: 'Website YouTube Fullscreen Tanpa Bar Browser',
+                    icon: Icons.smart_display_rounded,
+                    gradientColors: const [
+                      Color(0xFFD50000),
+                      Color(0xFF8E0000),
+                    ],
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => YoutubeWebViewPage(
+                            initialUrl: Uri.parse('https://m.youtube.com'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -4001,6 +4179,14 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
   }
 
   Future<void> _launchYoutubeInBrave(Uri url) async {
+    if (!kIsWeb && _isHpDevice && !isFlutterTestEnv && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => YoutubeWebViewPage(initialUrl: url),
+        ),
+      );
+      return;
+    }
     if (!kIsWeb) {
       final opened = await launchUrlInBraveNative(url, useCustomTab: true);
       if (opened) return;
