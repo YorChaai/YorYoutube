@@ -67,7 +67,7 @@ const String _kYoutubeAdBlockJs = r'''
       if (typeof player.getAvailableQualityLevels !== 'function') return;
       var levels = player.getAvailableQualityLevels();
       if (!levels || !levels.length) return;
-      var order = ['hd1080', 'hd720', 'large', 'medium'];
+      var order = ['hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
       var target = null;
       for (var i = 0; i < order.length; i++) {
         if (levels.indexOf(order[i]) !== -1) {
