@@ -118,10 +118,7 @@ class PersonalYouTubeApp extends StatelessWidget {
           surface: Color(0xFF212121),
         ),
       ),
-      home: (!kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS) &&
-              !isFlutterTestEnv)
+      home: !isFlutterTestEnv
           ? const MobileHubScreen()
           : const YouTubeHomeScreen(),
     );
@@ -338,19 +335,37 @@ class MobileHubScreen extends StatelessWidget {
                   _buildHubCard(
                     context: context,
                     title: 'YouTube',
-                    subtitle: 'Website YouTube Fullscreen Tanpa Bar Browser',
+                    subtitle: 'Website YouTube Bersih Tanpa Bar Browser',
                     icon: Icons.smart_display_rounded,
                     gradientColors: const [
                       Color(0xFFD50000),
                       Color(0xFF8E0000),
                     ],
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => YoutubeWebViewPage(
-                            initialUrl: Uri.parse('https://m.youtube.com'),
+                    onTap: () async {
+                      final isMobileNative = !kIsWeb &&
+                          (defaultTargetPlatform == TargetPlatform.android ||
+                              defaultTargetPlatform == TargetPlatform.iOS);
+                      if (isMobileNative) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => YoutubeWebViewPage(
+                              initialUrl: Uri.parse('https://m.youtube.com'),
+                            ),
                           ),
-                        ),
+                        );
+                        return;
+                      }
+                      final ytUri = Uri.parse('https://www.youtube.com');
+                      if (!kIsWeb) {
+                        final opened = await launchUrlInBraveNative(
+                          ytUri,
+                          useCustomTab: false,
+                        );
+                        if (opened) return;
+                      }
+                      await launchUrl(
+                        ytUri,
+                        mode: LaunchMode.externalApplication,
                       );
                     },
                   ),
