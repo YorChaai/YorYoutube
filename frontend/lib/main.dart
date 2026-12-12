@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'brave_launcher_stub.dart'
+    if (dart.library.io) 'brave_launcher_io.dart';
 
 bool parseChannelHiddenFlag(dynamic raw) {
   if (raw == true || raw == 1) return true;
@@ -3995,6 +3997,14 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
       }
     }
     final url = Uri.parse('https://www.youtube.com/watch?v=$rawId');
+    await _launchYoutubeInBrave(url);
+  }
+
+  Future<void> _launchYoutubeInBrave(Uri url) async {
+    if (!kIsWeb) {
+      final opened = await launchUrlInBraveNative(url, useCustomTab: true);
+      if (opened) return;
+    }
     await launchUrl(url, mode: LaunchMode.externalApplication);
   }
 
@@ -9811,7 +9821,7 @@ class _YouTubeHomeScreenState extends State<YouTubeHomeScreen> {
         : 'https://www.youtube.com/channel/$cid';
     final uri = Uri.parse(urlStr);
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      await _launchYoutubeInBrave(uri);
     } catch (_) {}
   }
 
